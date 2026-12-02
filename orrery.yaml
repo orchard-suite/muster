@@ -1,7 +1,7 @@
 # What this repository builds, for the Orrery of an estate that reads it.
 # muster reads this file with the repository and writes the service, its
-# logo, and the APIs it calls; an estate that does not read this repository
-# never lists it. `fields` and `relations` place it in the estate's platform
+# logo, the APIs it provides, and the APIs it calls; an estate that does not
+# read this repository never lists it. `fields` and `relations` place it in the estate's platform
 # pillars (plat_pillar); an API key is the providing service's key and its id.
 service: github/orchard-suite/muster
 icon:
@@ -13,6 +13,11 @@ relations:
   pillars:
   - platform/outcomes
   - platform/catalog
+provides:
+- id: tender
+  title: Muster reader for Tender
+  kind: rest
+  description: Where a device's Tender agent asks what Muster takes and posts its checkout report, behind the device door.
 consumes:
 - github/orchard-suite/orrery/catalog
 - github/api
