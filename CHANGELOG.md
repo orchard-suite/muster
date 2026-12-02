@@ -55,6 +55,12 @@ All notable changes to this project will be documented in this file. See [standa
 * one language list and open fields ([dafe517](https://github.com/orchard-suite/redgreen/commit/dafe5174f0f73ab5ec834e686569882f91c35749))
 * push forge deployments to orrery ([185abff](https://github.com/orchard-suite/redgreen/commit/185abff406076d4b4a343b502ade925caf96625e))
 
+## [3.3.1](https://github.com/orchard-suite/muster/compare/v3.3.0...v3.3.1) (2026-12-02)
+
+### Bug Fixes
+
+* **muster:** declare the tender reader door ([f91a6b0](https://github.com/orchard-suite/muster/commit/f91a6b082de19025c4ed055a1c4461413290343c))
+
 ## [3.3.0](https://github.com/orchard-suite/muster/compare/v3.2.0...v3.3.0) (2026-12-02)
 
 ### Features
