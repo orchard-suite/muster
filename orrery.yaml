@@ -19,3 +19,56 @@ consumes:
 - gitlab/api
 - azuredevops/api
 - microsoft/entra
+# Product areas and features (decision 1011): what Muster lets people and
+# agents do, each feature with every door to it. Muster has no pages, agent
+# tools, or usage events.
+areas:
+- id: forges
+  title: Forges
+- id: machines
+  title: Machines
+- id: operating
+  title: Operating
+features:
+- id: forge-sweep
+  title: Forge sweep
+  area: forges
+  status: released
+  surfaces:
+    jobs: [sweep]
+- id: webhooks
+  title: Webhooks
+  area: forges
+  status: released
+  surfaces:
+    api: ["POST /api/webhooks/github", "POST /api/webhooks/gitlab"]
+    jobs: [webhook]
+- id: forge-setup
+  title: Forge setup
+  area: forges
+  status: released
+  surfaces:
+    commands: [muster setup github, muster setup gitlab, muster setup azuredevops]
+    # served by the setup commands on 127.0.0.1:8765, never by muster serve
+    api: ["GET /", "GET /callback"]
+- id: history-import
+  title: History import
+  area: forges
+  status: released
+  surfaces:
+    commands: [muster import-history]
+- id: machine-reports
+  title: Machine reports
+  area: machines
+  status: released
+  since: 3.1.0
+  surfaces:
+    api: ["GET /tender/v1/readers/muster", "POST /tender/v1/readers/muster"]
+# The operating feature holds the plumbing: the service itself and its health.
+- id: service
+  title: Running Muster
+  area: operating
+  status: released
+  surfaces:
+    commands: [muster serve]
+    api: ["GET /healthz"]
