@@ -96,6 +96,8 @@ type written struct {
 	services    []sdk.Entity
 	bare        map[string]sdk.Entity
 	apis        []sdk.Entity
+	areas       []sdk.Entity
+	features    []sdk.Entity
 	connections []sdk.Entity
 	issues      []sdk.Entity
 }
@@ -126,6 +128,7 @@ func (e *Engine) entities(ctx context.Context, key string, now time.Time) (writt
 			e.o.Log.DebugContext(ctx, "repository live; its services keep their own lifecycle", "repo", r.FullName, "services", len(out.services))
 		}
 		out.apis = catalog.APIEntities(r, t.found)
+		out.areas, out.features = catalog.AreaEntities(t.found), catalog.FeatureEntities(t.found)
 		out.connections = catalog.ConnectionEntities(r, t.found)
 	}
 	out.issues = e.issues(ctx, key, r, now)
@@ -279,6 +282,12 @@ func (e *Engine) pushRepo(ctx context.Context, key string) {
 	if allowed(catalog.API) {
 		e.run(ctx, sdk.Incremental, scope+"/apis", catalog.API, w.apis, nil)
 	}
+	if allowed(catalog.Area) {
+		e.run(ctx, sdk.Incremental, scope+"/areas", catalog.Area, w.areas, nil)
+	}
+	if allowed(catalog.Feature) {
+		e.run(ctx, sdk.Incremental, scope+"/features", catalog.Feature, w.features, nil)
+	}
 	if allowed(catalog.Connection) {
 		e.run(ctx, sdk.Incremental, scope+"/connections", catalog.Connection, w.connections, nil)
 	}
@@ -297,7 +306,7 @@ func (e *Engine) pushAccount(ctx context.Context, a provider.Account, keys []str
 		return
 	}
 	now := time.Now()
-	var repos, pipelines, svcs, apis, connections, issues []sdk.Entity
+	var repos, pipelines, svcs, apis, areas, features, connections, issues []sdk.Entity
 	bare := map[string]sdk.Entity{}
 	clean, servicesRead := true, true
 	for _, k := range keys {
@@ -318,6 +327,8 @@ func (e *Engine) pushAccount(ctx context.Context, a provider.Account, keys []str
 		svcs = append(svcs, w.services...)
 		maps.Copy(bare, w.bare)
 		apis = append(apis, w.apis...)
+		areas = append(areas, w.areas...)
+		features = append(features, w.features...)
 		connections = append(connections, w.connections...)
 		issues = append(issues, w.issues...)
 	}
@@ -341,6 +352,12 @@ func (e *Engine) pushAccount(ctx context.Context, a provider.Account, keys []str
 		e.run(ctx, serviceMode, scope+"/services", catalog.Service, svcs, bare)
 		if allowed(catalog.API) {
 			e.run(ctx, serviceMode, scope+"/apis", catalog.API, apis, nil)
+		}
+		if allowed(catalog.Area) {
+			e.run(ctx, serviceMode, scope+"/areas", catalog.Area, areas, nil)
+		}
+		if allowed(catalog.Feature) {
+			e.run(ctx, serviceMode, scope+"/features", catalog.Feature, features, nil)
 		}
 		if allowed(catalog.Connection) {
 			e.run(ctx, serviceMode, scope+"/connections", catalog.Connection, connections, nil)

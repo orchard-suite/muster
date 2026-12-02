@@ -129,7 +129,9 @@ func TestEntitiesWriteOnlyDefinedFields(t *testing.T) {
 		Releases: []provider.Release{{Tag: "v1"}}, Issues: []provider.Issue{{Number: 1}}, PullRequests: []provider.PullRequest{{Number: 2}}}
 	p := provider.Pipeline{ID: "7", Name: "CI"}
 	found := &services.Found{Services: []services.Service{{ID: "", Name: "api", Language: "Go"}},
-		Descriptions: []services.Description{{Descriptor: services.Descriptor{Service: "github/acme/api", Provides: []services.API{{ID: "v1", Title: "API", Kind: "rest", Spec: "openapi.yaml"}}, Consumes: []string{"github/acme/hub/catalog"}}}}}
+		Descriptions: []services.Description{{Descriptor: services.Descriptor{Service: "github/acme/api", Provides: []services.API{{ID: "v1", Title: "API", Kind: "rest", Spec: "openapi.yaml"}}, Consumes: []string{"github/acme/hub/catalog"},
+			Areas:    []services.Area{{ID: "orders", Title: "Orders", Doc: "https://docs.example.com/orders"}},
+			Features: []services.Feature{{ID: "place-order", Title: "Place an order", Area: "orders", Status: "released", Since: "1.0.0", Surfaces: map[string][]string{"tools": {"place_order"}}}}}}}}
 	entities := []sdk.Entity{
 		RepositoryEntity(repo, nil, now),
 		PipelineEntity(repo, p, Judge(p, "main", nil, Release{}, DefaultFlaky, now)),
@@ -138,6 +140,8 @@ func TestEntitiesWriteOnlyDefinedFields(t *testing.T) {
 	svcs, _ := ServiceEntities(repo, found, nil)
 	entities = append(entities, svcs...)
 	entities = append(entities, APIEntities(repo, found)...)
+	entities = append(entities, AreaEntities(found)...)
+	entities = append(entities, FeatureEntities(found)...)
 	entities = append(entities, IssueEntities(repo)...)
 	entities = append(entities, ConnectionEntities(repo, &services.Found{Services: found.Services, Connections: []services.Connection{
 		{Service: "", Environment: "Prod", Kind: services.SQL, Host: "db.database.windows.net", Database: "app", Settings: []string{"Db"}}}})...)

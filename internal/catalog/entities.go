@@ -227,6 +227,31 @@ func APIEntities(r *provider.Repo, found *services.Found) []sdk.Entity {
 	return out
 }
 
+// AreaEntities are the product areas a repository's orrery.yaml files declare.
+func AreaEntities(found *services.Found) []sdk.Entity {
+	var out []sdk.Entity
+	for _, d := range found.Descriptions {
+		for _, a := range d.Areas {
+			out = append(out, sdk.Entity{Blueprint: Area, Key: d.Service + "/" + a.ID, Title: a.Title,
+				Fields: map[string]any{"doc": orNil(a.Doc)}, Relations: map[string]any{"service": d.Service}})
+		}
+	}
+	return out
+}
+
+// FeatureEntities are the features a repository's orrery.yaml files declare, each in its area.
+func FeatureEntities(found *services.Found) []sdk.Entity {
+	var out []sdk.Entity
+	for _, d := range found.Descriptions {
+		for _, ft := range d.Features {
+			out = append(out, sdk.Entity{Blueprint: Feature, Key: d.Service + "/" + ft.ID, Title: ft.Title,
+				Fields:    map[string]any{"status": ft.Status, "since": orNil(ft.Since), "doc": orNil(ft.Doc), "surfaces": ft.SurfaceList()},
+				Relations: map[string]any{"area": d.Service + "/" + ft.Area, "service": d.Service}})
+		}
+	}
+	return out
+}
+
 // ConnectionKey is a connection's key from code: the service and
 // environment, the host (or an App Insights key in its place) and database,
 // and the evidence.
