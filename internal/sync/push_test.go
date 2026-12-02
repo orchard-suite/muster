@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -21,18 +22,30 @@ import (
 )
 
 // hub is a fake Orrery with its write rules: a run's write replaces every
-// field its source wrote before, a patch merges, and a field the hub does
-// not define refuses the whole entity.
+// field its source wrote before, a patch merges, a field the hub does not
+// define refuses the whole entity, and a committed snapshot marks missing
+// each entity of its scope that the run did not write.
 type hub struct {
 	*httptest.Server
-	mu       gosync.Mutex
-	entities map[string]map[string]any
-	lacks    map[string]bool
+	mu        gosync.Mutex
+	entities  map[string]map[string]any
+	relations map[string]map[string]any
+	scopes    map[string]string
+	missing   map[string]bool
+	runs      map[string]*fakeRun
+	lacks     map[string]bool
+}
+
+// fakeRun is one open run on the fake hub and the entities it wrote.
+type fakeRun struct {
+	mode, scope string
+	seen        map[string]bool
 }
 
 func newHub(t *testing.T, lacks ...string) *hub {
 	t.Helper()
-	h := &hub{entities: map[string]map[string]any{}, lacks: map[string]bool{}}
+	h := &hub{entities: map[string]map[string]any{}, relations: map[string]map[string]any{}, scopes: map[string]string{},
+		missing: map[string]bool{}, runs: map[string]*fakeRun{}, lacks: map[string]bool{}}
 	for _, f := range lacks {
 		h.lacks[f] = true
 	}
@@ -51,8 +64,13 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPut && path == "/v1/ingest/blueprints":
 		_, _ = w.Write([]byte(`{"created":[],"extended":[],"kept":[],"rejected":[]}`))
 	case r.Method == http.MethodPost && path == "/v1/ingest/runs":
-		_ = json.NewEncoder(w).Encode(map[string]any{"id": "run", "sightings": false})
+		var in struct{ Mode, Scope string }
+		_ = json.Unmarshal(body, &in)
+		id := fmt.Sprintf("run-%d", len(h.runs)+1)
+		h.runs[id] = &fakeRun{mode: in.Mode, scope: in.Scope, seen: map[string]bool{}}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "sightings": false})
 	case r.Method == http.MethodPut && strings.HasSuffix(path, "/entities"):
+		run := h.runs[strings.Split(path, "/")[4]]
 		var in struct{ Entities []sdk.Entity }
 		_ = json.Unmarshal(body, &in)
 		rejected := []sdk.WriteError{}
@@ -61,10 +79,19 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 				rejected = append(rejected, sdk.WriteError{Blueprint: e.Blueprint, Key: e.Key, Field: f, Reason: "not a field"})
 				continue
 			}
-			h.entities[e.ID()] = clone(e.Fields)
+			h.entities[e.ID()], h.relations[e.ID()] = clone(e.Fields), clone(e.Relations)
+			h.scopes[e.ID()], run.seen[e.ID()] = run.scope, true
+			delete(h.missing, e.ID())
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"accepted": len(in.Entities) - len(rejected), "rejected": rejected})
 	case r.Method == http.MethodPost && strings.HasSuffix(path, "/commit"):
+		if run := h.runs[strings.Split(path, "/")[4]]; run.mode == string(sdk.Snapshot) {
+			for id, scope := range h.scopes {
+				if scope == run.scope && !run.seen[id] {
+					h.missing[id] = true
+				}
+			}
+		}
 		_, _ = w.Write([]byte(`{"id":"run","state":"committed","counts":{}}`))
 	case r.Method == http.MethodPost && strings.HasSuffix(path, "/fail"):
 		_, _ = w.Write([]byte(`{}`))
@@ -105,6 +132,20 @@ func (h *hub) fields(blueprint, key string) map[string]any {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.entities[blueprint+":"+key]
+}
+
+// has says whether the hub holds an entity that has not gone missing.
+func (h *hub) has(blueprint, key string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	id := blueprint + ":" + key
+	return h.entities[id] != nil && !h.missing[id]
+}
+
+func (h *hub) related(blueprint, key string) map[string]any {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.relations[blueprint+":"+key]
 }
 
 func clone(m map[string]any) map[string]any {
@@ -177,5 +218,49 @@ func TestAPlaceTheHubRefusesLeavesTheServiceStanding(t *testing.T) {
 	}
 	if _, ok := got["tier"]; ok {
 		t.Errorf("the hub lacks tier, yet the service holds it: %v", got)
+	}
+}
+
+func TestAreasAndFeaturesArePushedUnderTheirServiceAndLeaveWithTheFile(t *testing.T) {
+	h := newHub(t)
+	e, a, key := described(t, h, nil)
+	ctx := context.Background()
+	d := &e.repos[key].found.Descriptions[0]
+	d.Areas = []services.Area{{ID: "orders", Title: "Orders", Doc: "shop/service#orders"}}
+	d.Features = []services.Feature{
+		{ID: "place-order", Title: "Place an order", Area: "orders", Status: "released", Since: "1.4.0",
+			Surfaces: map[string][]string{"api": {"POST /v1/orders"}, "pages": {"Checkout"}}},
+		{ID: "cancel-order", Title: "Cancel an order", Area: "orders", Status: "preview"},
+	}
+
+	e.pushAccount(ctx, a, []string{key})
+
+	area := key + "/orders"
+	if !h.has(catalog.Area, area) || h.related(catalog.Area, area)["service"] != key {
+		t.Fatalf("the area is not under its service: %v", h.related(catalog.Area, area))
+	}
+	if got := h.fields(catalog.Area, area)["doc"]; got != "shop/service#orders" {
+		t.Errorf("area doc = %v", got)
+	}
+	place := key + "/place-order"
+	if rel := h.related(catalog.Feature, place); rel["area"] != area || rel["service"] != key {
+		t.Errorf("the feature is not in its area and service: %v", rel)
+	}
+	got := h.fields(catalog.Feature, place)
+	if got["status"] != "released" || got["since"] != "1.4.0" {
+		t.Errorf("feature fields = %v", got)
+	}
+	if s, _ := json.Marshal(got["surfaces"]); string(s) != `["api: POST /v1/orders","pages: Checkout"]` {
+		t.Errorf("surfaces = %s", s)
+	}
+
+	d.Features = d.Features[:1]
+	e.pushAccount(ctx, a, []string{key})
+
+	if h.has(catalog.Feature, key+"/cancel-order") {
+		t.Error("a feature taken out of the file is still in the catalog")
+	}
+	if !h.has(catalog.Feature, place) || !h.has(catalog.Area, area) {
+		t.Error("a feature still in the file went missing")
 	}
 }

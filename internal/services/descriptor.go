@@ -22,8 +22,44 @@ type API struct {
 	Spec string `yaml:"spec" json:"spec,omitempty"`
 }
 
+// Area is one product area of a described service: a named group of its features.
+type Area struct {
+	ID    string `yaml:"id" json:"id"`
+	Title string `yaml:"title" json:"title"`
+	// Doc is its documentation: a Vantage workspace/document#anchor, or a URL.
+	Doc string `yaml:"doc" json:"doc,omitempty"`
+}
+
+// Feature is one thing a described service lets people and agents do: a
+// named group of the surfaces they reach it through, in one of its areas.
+type Feature struct {
+	ID     string `yaml:"id" json:"id"`
+	Title  string `yaml:"title" json:"title"`
+	Area   string `yaml:"area" json:"area"`
+	Status string `yaml:"status" json:"status"`
+	// Since is the release it arrived in.
+	Since string `yaml:"since" json:"since,omitempty"`
+	// Doc is its documentation: a Vantage workspace/document#anchor, or a URL.
+	Doc string `yaml:"doc" json:"doc,omitempty"`
+	// Surfaces are its doors by kind, each a name the code registers or a pattern.
+	Surfaces map[string][]string `yaml:"surfaces" json:"surfaces,omitempty"`
+}
+
+// SurfaceList is a feature's surfaces as "kind: value", in the order of
+// SurfaceKinds and then as the file lists them.
+func (f Feature) SurfaceList() []string {
+	out := []string{}
+	for _, kind := range SurfaceKinds {
+		for _, v := range f.Surfaces[kind] {
+			out = append(out, kind+": "+v)
+		}
+	}
+	return out
+}
+
 // Descriptor is a repository's orrery.yaml: the service it says it is, the
-// APIs that service offers and calls, and its place in one estate's scheme.
+// APIs that service offers and calls, its product areas and features, and
+// its place in one estate's scheme.
 type Descriptor struct {
 	Service     string         `yaml:"service" json:"service"`
 	Icon        *IconRef       `yaml:"icon" json:"icon,omitempty"`
@@ -33,6 +69,8 @@ type Descriptor struct {
 	Consumes    []string       `yaml:"consumes" json:"consumes,omitempty"`
 	WillConsume []string       `yaml:"will_consume" json:"willConsume,omitempty"`
 	Deploys     *Deploys       `yaml:"deploys" json:"deploys,omitempty"`
+	Areas       []Area         `yaml:"areas" json:"areas,omitempty"`
+	Features    []Feature      `yaml:"features" json:"features,omitempty"`
 }
 
 // Deploys says how the service reaches its environments where the forge's
@@ -64,7 +102,16 @@ var (
 	fieldName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	// APIKinds are the kinds of interface the hub's API blueprint takes.
 	APIKinds = []string{"rest", "graphql", "grpc", "event", "web", "mcp"}
+	// slug is an area's or a feature's id.
+	slug = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	// FeatureStatuses are where a feature stands; released when the file does not say.
+	FeatureStatuses = []string{"preview", "released", "retiring"}
+	// SurfaceKinds are the kinds of door a feature lists, in the order they are written.
+	SurfaceKinds = []string{"api", "pages", "tools", "commands", "jobs", "events"}
 )
+
+// DefaultFeatureStatus is a feature's status when the file does not say.
+const DefaultFeatureStatus = "released"
 
 // ParseDescriptor reads an orrery.yaml and refuses one the hub would refuse.
 // scope is the key of the repository it was read from, with the folder it
@@ -121,7 +168,62 @@ func ParseDescriptor(text []byte, scope string) (*Descriptor, error) {
 		}
 		seen[a.ID] = true
 	}
+	if err := checkFeatures(d.Areas, d.Features); err != nil {
+		return nil, err
+	}
 	return &d, nil
+}
+
+// checkFeatures refuses areas and features the hub would refuse: an id that
+// is no slug or is listed twice, a feature in an area the file lacks, an
+// unknown status or surface kind, and an area with no feature. A feature
+// with no status is released.
+func checkFeatures(areas []Area, features []Feature) error {
+	used := map[string]int{}
+	for i, a := range areas {
+		if !slug.MatchString(a.ID) || a.Title == "" {
+			return fmt.Errorf("orrery.yaml: areas[%d] needs an id matching %s and a title", i, slug)
+		}
+		if _, ok := used[a.ID]; ok {
+			return fmt.Errorf("orrery.yaml: area %q is listed twice", a.ID)
+		}
+		used[a.ID] = 0
+	}
+	seen := map[string]bool{}
+	for i := range features {
+		ft := &features[i]
+		if !slug.MatchString(ft.ID) || ft.Title == "" {
+			return fmt.Errorf("orrery.yaml: features[%d] needs an id matching %s and a title", i, slug)
+		}
+		if seen[ft.ID] {
+			return fmt.Errorf("orrery.yaml: feature %q is listed twice", ft.ID)
+		}
+		seen[ft.ID] = true
+		if _, ok := used[ft.Area]; !ok {
+			return fmt.Errorf("orrery.yaml: feature %q is in area %q, which the file does not list", ft.ID, ft.Area)
+		}
+		used[ft.Area]++
+		if ft.Status == "" {
+			ft.Status = DefaultFeatureStatus
+		}
+		if !slices.Contains(FeatureStatuses, ft.Status) {
+			return fmt.Errorf("orrery.yaml: feature %q status %q is not one of %v", ft.ID, ft.Status, FeatureStatuses)
+		}
+		for kind, values := range ft.Surfaces {
+			if !slices.Contains(SurfaceKinds, kind) {
+				return fmt.Errorf("orrery.yaml: feature %q surface kind %q is not one of %v", ft.ID, kind, SurfaceKinds)
+			}
+			if slices.Contains(values, "") {
+				return fmt.Errorf("orrery.yaml: feature %q lists an empty %s surface", ft.ID, kind)
+			}
+		}
+	}
+	for _, a := range areas {
+		if used[a.ID] == 0 {
+			return fmt.Errorf("orrery.yaml: area %q has no feature", a.ID)
+		}
+	}
+	return nil
 }
 
 // checkDeploys refuses a deploys block that names no file in the repository

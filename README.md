@@ -22,6 +22,8 @@ that one sweep, and each machine's next report, rebuild.
 | `sw_pipeline` | inventory | one per workflow, build definition, or schedule: the latest default-branch run, schedule state, newest release build, 30-day success rate, median duration, a 60-day success trend, and a flaky flag. Runs stay on the forge. |
 | `sw_service` | inventory | each service found from the files that build it (folder, kind, language, icon, last human change, README, Dockerfile, tests), and its DORA measures. Every service of an archived repository is written `lifecycle: retired`, over what its `orrery.yaml` or a person says, and shows `archived` from its repository; a live repository's services keep the lifecycle a person or their file gives them. The one a repository's `orrery.yaml` describes also carries its logo, the APIs it calls (`consumes`, `will_consume`), and the fields and relations that place it in the estate's scheme. |
 | `sw_api` | inventory | each API a repository's `orrery.yaml` says its service provides: kind, description, and where its definition is read |
+| `sw_product_area` | inventory | each product area a repository's `orrery.yaml` declares: a named group of its service's features, with its documentation, under that service |
+| `sw_feature` | inventory | each feature a repository's `orrery.yaml` declares: one thing its service lets people and agents do, with its status, the release it arrived in, its documentation, and its surfaces as `kind: value`, in its area and under its service |
 | `sw_deployment` | history, kept 180 days | each deployment a forge recorded, one per service it rolled out, and each one a service's pipeline made where its orrery.yaml says so, with lead time, commits carried, fix only, failed change, and restore time. Argo CD syncs another source writes get the same fields and their service added, and so does a forge job another source already reports by its address: that source's entity is the deployment, and Muster keeps no copy of its own. |
 | `sw_issue` | record, kept 90 days after closing | open issues and pull requests on every forge, linked to their repository |
 | `sw_connection` | inventory | each host a service's config files name, per environment: host, resource name, database, kind, and the setting names, with evidence `code`. Names only, never a value. |
@@ -52,6 +54,17 @@ because each write replaces what Muster wrote before. Where the hub lacks
 one of its names, the service is written again without its place and stands
 without it. A file that cannot be used is logged and left
 out; the services still stand.
+
+The file's `areas` and `features` say what the service lets people and
+agents do. Each area and each feature is keyed `<service key>/<id>`, like an
+API, and is written with the service on every read, so one taken out of the
+file goes missing on the next. Muster refuses the whole file, as the hub
+would, for an id that is not a lowercase slug or is listed twice, a feature
+whose area the file does not list, a status other than `preview`,
+`released` (the default), or `retiring`, a surface kind other than `api`,
+`pages`, `tools`, `commands`, `jobs`, or `events`, and an area with no
+feature. A hub whose source may not write `sw_product_area` and
+`sw_feature` refuses them at the offer; Muster logs it and writes the rest.
 
 A folder `infra.yaml` with Terraform under it is one Terraform project:
 two or more of them, or of Terraform roots that declare a backend, are one

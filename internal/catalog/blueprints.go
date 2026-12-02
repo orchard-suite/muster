@@ -97,6 +97,8 @@ const (
 	Pipeline   = "sw_pipeline"
 	Service    = "sw_service"
 	API        = "sw_api"
+	Area       = "sw_product_area"
+	Feature    = "sw_feature"
 	Deployment = "sw_deployment"
 	Issue      = "sw_issue"
 	Connection = "sw_connection"
@@ -304,7 +306,7 @@ func DORA(relation string) Fields {
 func ServiceBlueprint() sdk.Blueprint {
 	return sdk.Blueprint{
 		"id": Service, "title": "Service", "group": "Catalog", "icon": "azure_service_fabric_clusters", "formerly": []string{"service"},
-		"description": "One deployable piece of software, keyed by its repository path. muster finds each from the files that build it and writes where it lives, what it is, and what it is written in, with its DORA measures from its deployments. A repository's orrery.yaml adds the APIs its service offers and calls.",
+		"description": "One deployable piece of software, keyed by its repository path. muster finds each from the files that build it and writes where it lives, what it is, and what it is written in, with its DORA measures from its deployments. A repository's orrery.yaml adds the APIs its service offers and calls, and its product areas and features.",
 		"fields": join(Fields{
 			f("origin", typed("enum", "values", []string{"built", "adopted"}, "chip", true, "description", "Built here, or open source the estate runs. Every service muster finds is built here.")),
 			f("path", typed("string", "description", "Where it sits in its repository, empty for one that is the whole repository.")),
@@ -343,6 +345,36 @@ func APIBlueprint() sdk.Blueprint {
 			f("spec", typed("url", "title", "Definition", "description", "Where its machine-readable definition is read: a file in its repository, or the URL that serves it.")),
 		},
 		"relations": map[string]any{"service": map[string]any{"target": Service, "many": false, "title": "Provided by", "inverseTitle": "Provides"}},
+	}
+}
+
+// AreaBlueprint is a named group of a service's features, as its repository's orrery.yaml declares it.
+func AreaBlueprint() sdk.Blueprint {
+	return sdk.Blueprint{
+		"id": Area, "title": "Product area", "group": "Catalog",
+		"description": "Inventory: a named group of a service's features, keyed <service key>/<id>. muster writes each one a repository's orrery.yaml declares; one taken out of the file goes missing on the next read. Not a capability, which is what the organization can do.",
+		"fields": Fields{
+			f("doc", typed("string", "title", "Documentation", "description", "Its documentation section: a Vantage workspace/document#anchor, or a URL.")),
+		},
+		"relations": map[string]any{"service": map[string]any{"target": Service, "many": false, "title": "Area of", "inverseTitle": "Product areas"}},
+	}
+}
+
+// FeatureBlueprint is one thing a service lets people and agents do, as its repository's orrery.yaml declares it.
+func FeatureBlueprint() sdk.Blueprint {
+	return sdk.Blueprint{
+		"id": Feature, "title": "Feature", "group": "Catalog",
+		"description": "Inventory: one thing a service lets people and agents do, a named group of surfaces, keyed <service key>/<id>. muster writes each one a repository's orrery.yaml declares, in its product area; one taken out of the file goes missing on the next read.",
+		"fields": Fields{
+			f("status", typed("enum", "values", services.FeatureStatuses, "chip", true, "description", "Preview, released, or retiring, as its orrery.yaml says; released when it does not.")),
+			f("since", typed("string", "description", "The release it arrived in.")),
+			f("doc", typed("string", "title", "Documentation", "description", "Its documentation section: a Vantage workspace/document#anchor, or a URL.")),
+			f("surfaces", typed("array", "description", "The doors people and agents reach it through, each kind: value (api, pages, tools, commands, jobs, events). A value may be a pattern.")),
+		},
+		"relations": map[string]any{
+			"area":    map[string]any{"target": Area, "many": false, "title": "Product area", "inverseTitle": "Features"},
+			"service": map[string]any{"target": Service, "many": false, "title": "Feature of", "inverseTitle": "Features"},
+		},
 	}
 }
 
@@ -438,7 +470,7 @@ func IssueBlueprint() sdk.Blueprint {
 // Core is offered in one call, in this order; the hub accepts relations in
 // any order. Each blueprint here is Muster's own, so the hub takes it whole.
 func Core() []sdk.Blueprint {
-	return []sdk.Blueprint{RepositoryBlueprint(), PipelineBlueprint(), ServiceBlueprint(), APIBlueprint(), DeploymentBlueprint(), IssueBlueprint(), ConnectionBlueprint(), CheckoutBlueprint()}
+	return []sdk.Blueprint{RepositoryBlueprint(), PipelineBlueprint(), ServiceBlueprint(), APIBlueprint(), AreaBlueprint(), FeatureBlueprint(), DeploymentBlueprint(), IssueBlueprint(), ConnectionBlueprint(), CheckoutBlueprint()}
 }
 
 // Blueprints are every definition Muster writes fields of: the core, then
