@@ -55,6 +55,12 @@ All notable changes to this project will be documented in this file. See [standa
 * one language list and open fields ([dafe517](https://github.com/orchard-suite/redgreen/commit/dafe5174f0f73ab5ec834e686569882f91c35749))
 * push forge deployments to orrery ([185abff](https://github.com/orchard-suite/redgreen/commit/185abff406076d4b4a343b502ade925caf96625e))
 
+## [3.4.0](https://github.com/orchard-suite/muster/compare/v3.3.2...v3.4.0) (2026-12-13)
+
+### Features
+
+* **muster:** move the released branch per release ([0341e62](https://github.com/orchard-suite/muster/commit/0341e626090f8350ff0e5834724885601c871b38))
+
 ## [3.3.2](https://github.com/orchard-suite/muster/compare/v3.3.1...v3.3.2) (2026-12-09)
 
 ### Bug Fixes
