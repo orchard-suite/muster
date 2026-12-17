@@ -33,8 +33,8 @@ const argoScope = "argo-outcomes"
 const pathReadsPerRepo = 10
 
 // pushOutcomes works out every deployment's outcome and writes it: forge and
-// pipeline deployments as entities of their own, Argo CD syncs by enriching
-// the entity another source owns. Each is placed on its service on every
+// pipeline deployments as entities of their own, Argo CD syncs and the
+// deployments other sources report by enriching the entity that source owns. Each is placed on its service on every
 // pass, from the deployments kept for the window, so a deployment kept
 // before a rule could place it is placed by the next pass. Only what changed
 // is written.
@@ -97,15 +97,22 @@ func (e *Engine) pushOutcomes(ctx context.Context) {
 	e.o.Log.InfoContext(ctx, "deployments placed on services", "placed", placed)
 	var incidents []outcomes.Incident
 	argo := map[string]bool{}
+	// The deployments other sources report that no forge job of Muster's covers.
+	reported := map[string]bool{}
+	var unseen []outcomes.HubReport
 	// By the forge job's address, the entity another source keeps for it.
 	elsewhere := map[string]string{}
 	if e.o.Read != nil {
 		if reports, err := e.o.Read.Reported(ctx, now.Add(-window)); err != nil {
 			e.o.Log.WarnContext(ctx, "deployments other sources report unreadable; forge deployments are written as muster's own", "error", err)
 		} else {
-			handover := outcomes.HandOver(reports, func(key string) bool { _, ok := forge[key]; return ok })
-			elsewhere = handover.Elsewhere
-			e.o.Log.InfoContext(ctx, "deployments other sources report read", "reports", len(reports), "forgeJobs", len(elsewhere), "ownCopies", len(handover.Copies))
+			covered := map[string]bool{}
+			for _, d := range forge {
+				covered[d.Deployment.URL] = true
+			}
+			handover := outcomes.HandOver(reports, func(key string) bool { _, ok := forge[key]; return ok }, func(url string) bool { return covered[url] })
+			elsewhere, unseen = handover.Elsewhere, handover.Unseen
+			e.o.Log.InfoContext(ctx, "deployments other sources report read", "reports", len(reports), "forgeJobs", len(elsewhere), "ownCopies", len(handover.Copies), "unseen", len(unseen))
 			e.dropCopies(ctx, handover.Copies)
 		}
 		syncs, apps, workloads, raw, err := e.o.Read.Read(ctx, now.Add(-window))
@@ -130,6 +137,18 @@ func (e *Engine) pushOutcomes(ctx context.Context) {
 			}
 			records = append(records, found...)
 			e.o.Log.InfoContext(ctx, "orrery deployments read", "syncs", len(syncs), "apps", len(apps), "kept", len(found), "onAService", withService, "placedBy", mapping.Placed, "skipped", mapping.Skipped, "incidents", len(incidents), "incidentsSkipped", dropped)
+		}
+		if len(unseen) > 0 {
+			if services, err := e.o.Read.Services(ctx); err != nil {
+				e.o.Log.WarnContext(ctx, "the hub's services unreadable; deployments other sources report are not judged this pass", "error", err)
+			} else {
+				found, skipped := outcomes.MapReports(unseen, services)
+				for _, r := range found {
+					reported[r.Key] = true
+				}
+				records = append(records, found...)
+				e.o.Log.InfoContext(ctx, "deployments other sources report judged from the hub", "kept", len(found), "skipped", skipped)
+			}
 		}
 	}
 
@@ -161,7 +180,7 @@ func (e *Engine) pushOutcomes(ctx context.Context) {
 		case other != "":
 			// Another source reports this job: its entity takes the outcome.
 			x = sdk.Entity{Blueprint: catalog.Deployment, Key: other, Fields: o.Fields(), Relations: map[string]any{"repository": r.RepoKey}}
-		case argo[r.Key]:
+		case argo[r.Key] || reported[r.Key]:
 			rel := map[string]any{}
 			if r.RepoKey != "" {
 				rel["repository"] = r.RepoKey
@@ -187,14 +206,15 @@ func (e *Engine) pushOutcomes(ctx context.Context) {
 			x = catalog.DeploymentEntity(r.Key, r.RepoKey, name+" to "+r.Environment, r.Service, dep, o)
 			scope = accountScope(t.account) + "/deployments"
 		}
-		if argo[r.Key] || other != "" {
+		enriched := argo[r.Key] || reported[r.Key] || other != ""
+		if enriched {
 			x = unguard(x)
 		}
 		made[x.Key] = true
 		if _, changed := e.changed(ctx, x); !changed {
 			continue
 		}
-		if argo[r.Key] || other != "" {
+		if enriched {
 			enrich = append(enrich, x)
 		} else {
 			byScope[scope] = append(byScope[scope], x)
@@ -205,7 +225,7 @@ func (e *Engine) pushOutcomes(ctx context.Context) {
 	}
 	e.runRemembered(ctx, argoScope, enrich, sdk.EnrichOnly())
 	e.dropUnmade(ctx, made, settled)
-	e.o.Log.InfoContext(ctx, "outcomes written", "deployments", len(records), "argo", len(argo), "incidents", len(incidents), "enriched", len(enrich))
+	e.o.Log.InfoContext(ctx, "outcomes written", "deployments", len(records), "argo", len(argo), "reported", len(reported), "incidents", len(incidents), "enriched", len(enrich))
 	span.End()
 }
 

@@ -39,7 +39,13 @@ https://github.com/orchard-suite/hedge/blob/main/docs/fixtures.md.
   service and per team. A forge job another source already reports with its
   job address (`Reported`, `HandOver`) is that source's deployment: Muster
   enriches it, deletes every copy the hub holds under its own name, and
-  writes none. An entity another source owns is enriched without any
+  writes none. A deployment another source reports that no forge job of
+  Muster's covers (a Terraform apply, a pipeline job Muster never read) is
+  judged from the hub (`MapReports`): on the service it names, in that
+  service's stream. An incident opens at its `opened_at`, else the
+  `started_at` of a source that keeps alert episodes, and makes a failed
+  change when its severity is among the top two of either scale a hub uses
+  (critical and warning, or critical and high). An entity another source owns is enriched without any
   relation the hub decides its access from (`Decides`): only its owner may
   write one, and the hub refuses the whole entity when another sends it. `attribute.go` is the only place a deployment is placed on a
   service (`Attribute` for forge deployments, `MapSyncs` for Argo CD syncs);

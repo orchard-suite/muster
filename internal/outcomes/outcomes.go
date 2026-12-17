@@ -24,7 +24,7 @@ const followWithin = 24 * time.Hour
 type Record struct {
 	// Key is the entity's key on the hub.
 	Key string `json:"key"`
-	// Source is forge or argo.
+	// Source is forge, argo, or reported (another source's deployment Muster saw no job for).
 	Source  string `json:"source"`
 	RepoKey string `json:"repoKey"`
 	// Folder is the service's folder in the repository, "" for the whole of it.
@@ -131,8 +131,8 @@ func Carries(r Record, c *Carried) (lead *float64, count *int, fixOnly *bool) {
 
 // Classify works out every record's outcome. A deployment is a failed change
 // when it failed, when a fix-only deployment of the same stream followed it
-// within a day, or when a critical or warning incident opened on its service
-// within a day after it. Its restore is the next good deployment, the fix, or
+// within a day, or when a severe incident opened on its service within a
+// day after it. Its restore is the next good deployment, the fix, or
 // the incident's mitigation, else its resolution.
 func Classify(records []Record, carried map[string]*Carried, incidents []Incident) map[string]catalog.Outcome {
 	streams := map[string][]Record{}
@@ -196,12 +196,16 @@ func repairAfter(list []Record, fixes []*bool, i int) int {
 	return -1
 }
 
-// incidentAfter is the first critical or warning incident on the record's service opened within a day after it.
+// severe are the incident severities that make a failed change: the top two
+// of each scale a hub uses (critical and warning, or critical and high).
+var severe = map[string]bool{"critical": true, "high": true, "warning": true}
+
+// incidentAfter is the first severe incident on the record's service opened within a day after it.
 func incidentAfter(r Record, incidents []Incident) *Incident {
 	var best *Incident
 	for i, inc := range incidents {
 		on := inc.Service != "" && strings.EqualFold(inc.Service, r.Service) || inc.Service == "" && inc.RepoKey == r.RepoKey && inc.Folder == r.Folder
-		if !on || (inc.Severity != "critical" && inc.Severity != "warning") {
+		if !on || !severe[strings.ToLower(inc.Severity)] {
 			continue
 		}
 		gap := inc.OpenedAt.Sub(r.FinishedAt)

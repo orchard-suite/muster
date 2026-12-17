@@ -42,7 +42,13 @@ type HubReport struct {
 	Fields struct {
 		URL        string `json:"url"`
 		DeployedAt string `json:"deployed_at"`
+		Status     string `json:"status"`
+		Revision   string `json:"revision"`
 	} `json:"fields"`
+	Relations struct {
+		Service     []related `json:"service"`
+		Environment []related `json:"environment"`
+	} `json:"relations"`
 }
 
 // Handover is what the hub says of the forge jobs another source reports.
@@ -51,13 +57,17 @@ type Handover struct {
 	Elsewhere map[string]string
 	// Copies are Muster's own entities for those jobs, to be deleted.
 	Copies []string
+	// Unseen are the deployments other sources report that no forge job
+	// Muster read covers: Muster judges them from what the hub says.
+	Unseen []HubReport
 }
 
 // HandOver reads the reports for the jobs another source keeps. Muster is
 // whoever owns one of its own keys (`own`), so it needs no name of its own; a
 // job reported by Muster alone is Muster's. Until the hub holds one of its
-// keys, nothing is handed over.
-func HandOver(reports []HubReport, own func(key string) bool) Handover {
+// keys, nothing is handed over. A report of another source whose job no forge
+// deployment Muster read covers (`covered`, by address) is Unseen.
+func HandOver(reports []HubReport, own func(key string) bool, covered func(url string) bool) Handover {
 	self := map[string]bool{}
 	for _, r := range reports {
 		if own(r.Key) {
@@ -65,6 +75,11 @@ func HandOver(reports []HubReport, own func(key string) bool) Handover {
 		}
 	}
 	out := Handover{Elsewhere: map[string]string{}}
+	for _, r := range reports {
+		if !own(r.Key) && !self[r.Owner] && (r.Fields.URL == "" || !covered(r.Fields.URL)) {
+			out.Unseen = append(out.Unseen, r)
+		}
+	}
 	if len(self) == 0 {
 		return out
 	}
@@ -95,6 +110,39 @@ func HandOver(reports []HubReport, own func(key string) bool) Handover {
 	return out
 }
 
+// MapReports makes a record of each deployment another source reports that
+// no forge job of Muster's covers: on the service the report names, in the
+// repository and folder the hub names for that service, so it joins that
+// service's stream of deployments.
+func MapReports(list []HubReport, services []HubService) ([]Record, Skipped) {
+	home := map[string]HubService{}
+	for _, s := range services {
+		home[strings.ToLower(s.Key)] = s
+	}
+	skipped := Skipped{}
+	var out []Record
+	for _, d := range list {
+		at, err := time.Parse(time.RFC3339, d.Fields.DeployedAt)
+		if (d.Fields.Status != provider.DeploySucceeded && d.Fields.Status != provider.DeployFailed) || err != nil {
+			skipped["unfinished"]++
+			continue
+		}
+		if len(d.Relations.Service) == 0 {
+			skipped["unplaced"]++
+			continue
+		}
+		r := Record{Key: d.Key, Source: "reported", Service: d.Relations.Service[0].Key, Status: d.Fields.Status, Revision: d.Fields.Revision, FinishedAt: at}
+		if len(d.Relations.Environment) > 0 {
+			r.Environment = d.Relations.Environment[0].Key
+		}
+		if s, ok := home[strings.ToLower(r.Service)]; ok && len(s.Relations.Repository) > 0 {
+			r.RepoKey, r.Folder = s.Relations.Repository[0].Key, s.Fields.Path
+		}
+		out = append(out, r)
+	}
+	return out, skipped
+}
+
 // HubApp is an Argo CD application: where its manifests are read, and what
 // it deploys.
 type HubApp struct {
@@ -123,6 +171,7 @@ type HubIncident struct {
 	Fields struct {
 		Severity    string `json:"severity"`
 		OpenedAt    string `json:"opened_at"`
+		StartedAt   string `json:"started_at"`
 		MitigatedAt string `json:"mitigated_at"`
 		ResolvedAt  string `json:"resolved_at"`
 	} `json:"fields"`
@@ -130,6 +179,15 @@ type HubIncident struct {
 		Workload []related `json:"workload"`
 		Service  []related `json:"service"`
 	} `json:"relations"`
+}
+
+// Opened is when the incident opened: its opened_at, else the started_at of
+// a source that keeps alert episodes.
+func (i HubIncident) Opened() string {
+	if i.Fields.OpenedAt != "" {
+		return i.Fields.OpenedAt
+	}
+	return i.Fields.StartedAt
 }
 
 // HubService is an sw_service on the hub, whoever wrote it: the repository
@@ -164,7 +222,7 @@ func MapIncidents(list []HubIncident, workloads []HubWorkload, gitlabHost string
 	skipped := Skipped{}
 	var out []Incident
 	for _, i := range list {
-		opened := parse(i.Fields.OpenedAt)
+		opened := parse(i.Opened())
 		if opened == nil {
 			skipped["unopened"]++
 			continue
@@ -287,13 +345,13 @@ func after[T any](list []T, at func(T) string, from time.Time) []T {
 	return out
 }
 
-// Reported reads the deployments since `from` that name a forge job's address
-// and are no Argo CD sync, whoever wrote them. A forge job another source
-// reports is that source's: Muster adds its outcome to it and keeps no
-// entity of its own (`HandOver`).
+// Reported reads the deployments since `from` that are no Argo CD sync,
+// whoever wrote them. A forge job another source reports is that source's:
+// Muster adds its outcome to it and keeps no entity of its own (`HandOver`).
+// One no forge job of Muster's covers is judged from the hub (`MapReports`).
 func (r Reader) Reported(ctx context.Context, from time.Time) ([]HubReport, error) {
-	filter := map[string]any{"and": []any{since("deployed_at", from), map[string]any{"field": "url", "op": "exists"}, map[string]any{"not": map[string]any{"relation": "app"}}}}
-	list, err := Entities[HubReport](ctx, r, Ask{Blueprint: "sw_deployment", Filter: filter, Fields: []string{"url", "deployed_at"}, Relations: []string{}})
+	filter := map[string]any{"and": []any{since("deployed_at", from), map[string]any{"not": map[string]any{"relation": "app"}}}}
+	list, err := Entities[HubReport](ctx, r, Ask{Blueprint: "sw_deployment", Filter: filter, Fields: []string{"url", "deployed_at", "status", "revision"}, Relations: []string{"service", "environment"}})
 	if err != nil {
 		return nil, fmt.Errorf("reported deployments: %w", err)
 	}
@@ -323,11 +381,12 @@ func (r Reader) Read(ctx context.Context, from time.Time) ([]HubDeployment, []Hu
 		syncs = after(syncs, func(d HubDeployment) string { return d.Fields.DeployedAt }, from)
 	}
 	placed := map[string]any{"or": []any{map[string]any{"relation": "service"}, map[string]any{"relation": "workload"}}}
-	incidents, err := Entities[HubIncident](ctx, r, Ask{Blueprint: "it_incident", Filter: map[string]any{"and": []any{since("opened_at", from), placed}}, Fields: []string{"severity", "opened_at", "mitigated_at", "resolved_at"}, Relations: []string{"service", "workload"}})
+	opened := map[string]any{"or": []any{since("opened_at", from), since("started_at", from)}}
+	incidents, err := Entities[HubIncident](ctx, r, Ask{Blueprint: "it_incident", Filter: map[string]any{"and": []any{opened, placed}}, Fields: []string{"severity", "opened_at", "started_at", "mitigated_at", "resolved_at"}, Relations: []string{"service", "workload"}})
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("incidents: %w", err)
 	}
-	incidents = after(incidents, func(i HubIncident) string { return i.Fields.OpenedAt }, from)
+	incidents = after(incidents, HubIncident.Opened, from)
 	return syncs, apps, workloads, incidents, nil
 }
 

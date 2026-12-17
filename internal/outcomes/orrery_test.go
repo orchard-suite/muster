@@ -159,7 +159,7 @@ func TestReadAsksOnlyForWhatItMaps(t *testing.T) {
 		"sw_workload":   {"repo", "", ""},
 		"argocd_app":    {"repo_url,path", "workload,environment", ""},
 		"sw_deployment": {"status,revision,deployed_at", "app", `{"and":[{"field":"deployed_at","op":"gte","value":"2026-05-01T00:00:00Z"},{"relation":"app"}]}`},
-		"it_incident":   {"severity,opened_at,mitigated_at,resolved_at", "service,workload", `{"and":[{"field":"opened_at","op":"gte","value":"2026-05-01T00:00:00Z"},{"or":[{"relation":"service"},{"relation":"workload"}]}]}`},
+		"it_incident":   {"severity,opened_at,started_at,mitigated_at,resolved_at", "service,workload", `{"and":[{"or":[{"field":"opened_at","op":"gte","value":"2026-05-01T00:00:00Z"},{"field":"started_at","op":"gte","value":"2026-05-01T00:00:00Z"}]},{"or":[{"relation":"service"},{"relation":"workload"}]}]}`},
 	}
 	for _, q := range h.asked {
 		w := want[q.Get("blueprint")]
@@ -217,7 +217,7 @@ func TestReadAsksForNoSyncsWithoutAnApp(t *testing.T) {
 	}
 }
 
-func TestReportedAsksForDeploymentsThatNameAJobAndAreNoSync(t *testing.T) {
+func TestReportedAsksForDeploymentsThatAreNoSync(t *testing.T) {
 	h := &hub{answer: map[string][]map[string]any{"sw_deployment": {
 		{"key": "cloud/app/api/7", "fields": map[string]any{"url": "https://gitlab.example.com/cloud/app/-/jobs/7", "deployed_at": "2026-05-02T00:00:00Z"}},
 		{"key": "cloud/app/api/3", "fields": map[string]any{"url": "https://gitlab.example.com/cloud/app/-/jobs/3", "deployed_at": "2026-04-20T00:00:00Z"}},
@@ -233,7 +233,7 @@ func TestReportedAsksForDeploymentsThatNameAJobAndAreNoSync(t *testing.T) {
 	if err := json.Unmarshal([]byte(h.asked[0].Get("filter")), &filter); err != nil {
 		t.Fatal(err)
 	}
-	want := `{"and":[{"field":"deployed_at","op":"gte","value":"2026-05-01T00:00:00Z"},{"field":"url","op":"exists"},{"not":{"relation":"app"}}]}`
+	want := `{"and":[{"field":"deployed_at","op":"gte","value":"2026-05-01T00:00:00Z"},{"not":{"relation":"app"}}]}`
 	if got, _ := json.Marshal(filter); string(got) != want {
 		t.Fatalf("asked %s, want %s", got, want)
 	}
@@ -254,14 +254,22 @@ func TestHandOverGivesAJobToTheSourceThatReportsItAndDropsMustersCopy(t *testing
 		report("gitlab/cloud/app/12", "muster", job8),
 		report("cloud/app/web/9", "ci", job9),
 		report("cloud/app/web/10", "ci", ""),
-	}, func(k string) bool { return own[k] })
+	}, func(k string) bool { return own[k] }, func(url string) bool { return url == job7 })
 	if len(got.Elsewhere) != 2 || got.Elsewhere[job7] != "cloud/app/api/7" || got.Elsewhere[job9] != "cloud/app/web/9" {
 		t.Fatalf("elsewhere %v", got.Elsewhere)
 	}
 	if len(got.Copies) != 1 || got.Copies[0] != "gitlab/cloud/app/11" {
 		t.Fatalf("copies %v; a job muster alone reports stays its own", got.Copies)
 	}
-	if none := HandOver([]HubReport{report("cloud/app/api/7", "ci", job7)}, func(string) bool { return false }); len(none.Elsewhere) != 0 || len(none.Copies) != 0 {
+	var unseen []string
+	for _, r := range got.Unseen {
+		unseen = append(unseen, r.Key)
+	}
+	// Job 9 is no forge job muster read, and job 10 names none: muster judges both from the hub.
+	if !reflect.DeepEqual(unseen, []string{"cloud/app/web/9", "cloud/app/web/10"}) {
+		t.Fatalf("unseen %v; a report muster covers, or one of muster's own, is no other source's to judge", unseen)
+	}
+	if none := HandOver([]HubReport{report("cloud/app/api/7", "ci", job7)}, func(string) bool { return false }, func(string) bool { return true }); len(none.Elsewhere) != 0 || len(none.Copies) != 0 {
 		t.Fatalf("handed over %+v before muster holds anything", none)
 	}
 }

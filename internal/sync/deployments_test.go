@@ -444,6 +444,50 @@ func TestAnArgoCDSyncsOutcomeLandsWhenTheHubDecidesAccessFromItsService(t *testi
 	}
 }
 
+func TestADeployAnotherSourceReportsIsJudgedThoughMusterSawNoJob(t *testing.T) {
+	h := newEstate(t)
+	h.decides = []string{"service"}
+	e := deployEngine(t, h, &forge{}, true)
+	stamp := func(ago time.Duration) string { return time.Now().Add(-ago).UTC().Format(time.RFC3339) }
+	apply := func(key, status string, ago time.Duration) map[string]any {
+		return map[string]any{"key": key, "owner": "infra", "fields": map[string]any{"status": status, "revision": "r-" + key, "deployed_at": stamp(ago), "url": "https://ci.example.com/runs/" + key},
+			"relations": map[string]any{"service": []any{map[string]any{"key": "gitlab/cloud/net"}}, "environment": []any{map[string]any{"key": "Prod"}}}}
+	}
+	h.mu.Lock()
+	h.lists["sw_deployment"] = []map[string]any{apply("net/1", "failed", 50*time.Hour), apply("net/2", "succeeded", 49*time.Hour), apply("net/3", "succeeded", 2*time.Hour)}
+	h.lists["sw_service"] = []map[string]any{{"key": "gitlab/cloud/net", "fields": map[string]any{"path": nil}, "relations": map[string]any{}}}
+	// An alert source keeps episodes: it sets started_at, never opened_at, and grades on its own scale.
+	h.lists["it_incident"] = []map[string]any{{"key": "i1", "fields": map[string]any{"severity": "high", "started_at": stamp(90 * time.Minute), "resolved_at": stamp(30 * time.Minute)},
+		"relations": map[string]any{"service": []any{map[string]any{"key": "gitlab/cloud/net"}}}}}
+	h.mu.Unlock()
+
+	e.pushOutcomes(context.Background())
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for key, want := range map[string]struct {
+		failed  bool
+		restore any
+	}{
+		"net/1": {true, 1.0},
+		"net/2": {false, nil},
+		// A high incident started on the service half an hour after this apply.
+		"net/3": {true, 1.5},
+	} {
+		x, ok := h.written[key]
+		if !ok {
+			t.Errorf("no outcome written for %s; written: %v", key, h.keys())
+			continue
+		}
+		if _, sent := x.Relations["service"]; sent {
+			t.Errorf("%s was sent its service, which only the source that owns it may write", key)
+		}
+		if x.Fields["failed_change"] != want.failed || x.Fields["restore_hours"] != want.restore {
+			t.Errorf("%s failed_change %v restore_hours %v, want %v %v", key, x.Fields["failed_change"], x.Fields["restore_hours"], want.failed, want.restore)
+		}
+	}
+}
+
 func TestALinkPlacesSyncsOnAServiceOnlyTheHubHolds(t *testing.T) {
 	h := newEstate(t)
 	e := deployEngine(t, h, &forge{}, true)
