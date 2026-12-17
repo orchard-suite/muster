@@ -52,14 +52,14 @@ https://github.com/orchard-suite/hedge/blob/main/docs/fixtures.md.
   it runs on every pass over the deployments kept for the window, so a rule
   change places old deployments too. An Argo CD app is placed first by what
   someone says: the service the hub names for it (its `service` relation,
-  which a catalog file writes), else the operator's `ARGOCD_SERVICES`
-  link; either wins over a service's `deploys.argocd`. A service's repository never names an
-  estate's GitOps repository; the operator's setting does. A deployment of several services is
+  which a catalog file writes) wins over a service's `deploys.argocd`. A
+  service's repository never names an estate's GitOps repository; the
+  estate's catalog does. A deployment of several services is
   one record per service, keyed `<key>@<service folder>` past the first; a
   pipeline deployment is keyed `<service>@run-<id>`. Muster deletes a key
   of its own shape that it no longer makes. `orrery.go` reads Argo CD syncs,
-  apps, workloads, `it_incident`, and the services an `ARGOCD_SERVICES` link
-  may name, back from Orrery with `ORRERY_READ_TOKEN`; a workload's `repo`
+  apps, workloads, `it_incident`, and the services a hub link or a
+  reported deployment may name, back from Orrery with `ORRERY_READ_TOKEN`; a workload's `repo`
   URL, read by `repourl.go`, places a sync or an incident in a repository
   and folder, and an incident's `service` relation places it on that
   service. A link may name a service only the hub holds: its syncs carry no

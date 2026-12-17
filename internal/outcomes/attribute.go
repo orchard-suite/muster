@@ -273,10 +273,9 @@ func lastOther(succeeded []Record, group []Record) string {
 // Places is what places an Argo CD app's syncs in a repository and on one
 // of its services.
 type Places struct {
-	// Linked are the links: the service the hub names for an app (its
-	// `service` relation, by the app's key), and the operator's own settings
-	// (ARGOCD_SERVICES): an app by its key or name, or a source.
-	Linked []Declared
+	// Linked are the services the hub names for apps (an app's `service`
+	// relation), by the app's key.
+	Linked map[string]Declared
 	// Declared are the Argo CD sources services name in their orrery.yaml.
 	Declared []Declared
 	// Targets are a tracked repository's services, by its key; nil for a
@@ -287,10 +286,7 @@ type Places struct {
 // Declared is one app or source a service is said to be deployed by.
 type Declared struct {
 	// From is the words that said so, as written.
-	From string
-	// App is an Argo CD app's key on the hub, or its name, the key's last
-	// part, which names every app so called; "" when Source says it.
-	App     string
+	From    string
 	Source  RepoRef
 	RepoKey string
 	Target  Target
@@ -305,8 +301,6 @@ type Mapping struct {
 	// Conflicts are the apps a link places on another service than the one
 	// whose orrery.yaml names its source. The link wins.
 	Conflicts []Conflict
-	// Unmatched are the links, as written, that name no app the hub holds.
-	Unmatched []string
 }
 
 // Conflict is an app a link and a service's orrery.yaml place apart.
@@ -317,13 +311,13 @@ type Conflict struct {
 // MapSyncs turns the hub's Argo CD syncs into records of the repositories
 // Muster watches, each placed from the strongest signal there is:
 //
-//  1. Someone says which service the app deploys. A link names the app, by
-//     key (the hub's own link does), then by name, or the source its
-//     manifests are read from; a service's orrery.yaml names that source. The longest source
-//     named wins; two links or two services naming the same one place
-//     neither. Where a link and an orrery.yaml disagree, the link wins: the
-//     operator runs this estate, and a service's file is written once for
-//     every estate that runs it.
+//  1. Someone says which service the app deploys. The hub links the app
+//     to its service, or a service's orrery.yaml names the source the app's
+//     manifests are read from: the longest source named wins, and two
+//     services naming the same one place neither. Where the hub and an
+//     orrery.yaml disagree, the hub wins: the estate's catalog says what
+//     its apps deploy, and a service's file is written once for every
+//     estate that runs it.
 //  2. The app's workload names its repository and folder: the service in
 //     that folder, or the repository's only one.
 //  3. The app's source sits in a watched repository, inside a service's
@@ -345,7 +339,7 @@ func MapSyncs(syncs []HubDeployment, apps []HubApp, workloads []HubWorkload, pla
 	for _, w := range workloads {
 		workloadBy[w.Key] = w
 	}
-	m := Mapping{Placed: Placed{}, Skipped: Skipped{}, Unmatched: unmatched(places.Linked, apps, sources)}
+	m := Mapping{Placed: Placed{}, Skipped: Skipped{}}
 	conflicts := map[string]Conflict{}
 	var out []Record
 	for _, d := range syncs {
@@ -369,7 +363,10 @@ func MapSyncs(syncs []HubDeployment, apps []HubApp, workloads []HubWorkload, pla
 		}
 		source, sourced := sources[app.Key]
 		r := Record{Key: d.Key, Source: "argo", Environment: env, Status: d.Fields.Status, Revision: d.Fields.Revision, FinishedAt: at}
-		link, linkAmbiguous := linkedFor(app.Key, source, sourced, places.Linked)
+		var link *Declared
+		if l, ok := places.Linked[app.Key]; ok {
+			link = &l
+		}
 		var own *Declared
 		ownAmbiguous := false
 		if sourced {
@@ -381,7 +378,7 @@ func MapSyncs(syncs []HubDeployment, apps []HubApp, workloads []HubWorkload, pla
 			if own != nil && own.Target.Key != link.Target.Key {
 				conflicts[app.Key] = Conflict{App: app.Key, Linked: link.Target.Key, Declared: own.Target.Key}
 			}
-		case linkAmbiguous || ownAmbiguous:
+		case ownAmbiguous:
 			m.Skipped["ambiguous"]++
 			continue
 		default:
@@ -438,54 +435,6 @@ func appSource(a HubApp, gitlabHost string) (RepoRef, bool) {
 		source.Path = strings.TrimPrefix(path.Clean("/"+source.Path+"/"+a.Fields.Path), "/")
 	}
 	return source, ok
-}
-
-// appNamed says whether a link names the app with this key: by the key
-// itself, or by its name, the key's last part.
-func appNamed(link, key string) bool {
-	return strings.EqualFold(link, key) || strings.EqualFold(link, key[strings.LastIndex(key, "/")+1:])
-}
-
-// linkedFor is the operator's link for an app: the one naming its key, else
-// its name, else the longest source holding the app's; ambiguous when two
-// links of that one source name different services.
-func linkedFor(key string, source RepoRef, sourced bool, links []Declared) (*Declared, bool) {
-	var byName *Declared
-	var bySource []Declared
-	for i, l := range links {
-		switch {
-		case l.App == "":
-			bySource = append(bySource, l)
-		case strings.EqualFold(l.App, key):
-			return &links[i], false
-		case appNamed(l.App, key):
-			byName = &links[i]
-		}
-	}
-	if byName != nil || !sourced {
-		return byName, false
-	}
-	return declaredFor(source, bySource)
-}
-
-// unmatched is the links, as written, that name no app the hub holds.
-func unmatched(links []Declared, apps []HubApp, sources map[string]RepoRef) []string {
-	var out []string
-	for _, l := range links {
-		found := false
-		for _, a := range apps {
-			source, sourced := sources[a.Key]
-			if l.App != "" && appNamed(l.App, a.Key) || l.App == "" && sourced && SameRepo(l.Source, source) && under(source.Path, l.Source.Path) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			out = append(out, l.From)
-		}
-	}
-	sort.Strings(out)
-	return out
 }
 
 // under says whether folder sits at or below parent, however cased.

@@ -300,6 +300,17 @@ func argoHub(h *estate, apps map[string][2]string) {
 	}
 }
 
+// linkApps writes each app's service on the hub, as the estate's catalog does.
+func linkApps(h *estate, services map[string]string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i, a := range h.lists["argocd_app"] {
+		if service, ok := services[a["key"].(string)]; ok {
+			h.lists["argocd_app"][i]["relations"] = map[string]any{"service": []any{map[string]any{"key": service}}}
+		}
+	}
+}
+
 func TestAnArgoCDSyncWithNoWorkloadGoesToTheServiceFolderItsSourceSitsIn(t *testing.T) {
 	h := newEstate(t)
 	e := deployEngine(t, h, &forge{}, true)
@@ -348,7 +359,7 @@ func TestAnArgoCDSyncGoesToTheServiceThatNamesItsSource(t *testing.T) {
 	}
 }
 
-func TestAnArgoCDSyncGoesToTheServiceTheOperatorLinksItTo(t *testing.T) {
+func TestAnArgoCDSyncGoesToTheServiceTheHubLinksItsAppTo(t *testing.T) {
 	h := newEstate(t)
 	e := deployEngine(t, h, &forge{}, true)
 	var logs bytes.Buffer
@@ -368,9 +379,9 @@ func TestAnArgoCDSyncGoesToTheServiceTheOperatorLinksItTo(t *testing.T) {
 		"c2/argocd/tool": {"https://charts.example.com", ""},
 		// A folder of the GitOps repository holds the orders app's manifests.
 		"c1/argocd/orders-prod": {"https://gitlab.example.com/ops/gitops", "apps/orders/envs/prod"},
-		// shop's own orrery.yaml names this source; the operator's link says otherwise.
+		// shop's own orrery.yaml names this source; the hub says otherwise.
 		"c1/argocd/shop": {"https://gitlab.example.com/ops/gitops", "apps/shop/envs/prod"},
-		// A link names this app's service, which no watched repository holds.
+		// The hub names a service for this app that no watched repository holds.
 		"c1/argocd/ghost": {"https://charts.example.com", ""},
 	})
 	// A sync kept 150 days is placed by the same pass.
@@ -378,13 +389,13 @@ func TestAnArgoCDSyncGoesToTheServiceTheOperatorLinksItTo(t *testing.T) {
 	h.lists["sw_deployment"] = append(h.lists["sw_deployment"], map[string]any{"key": "c1/argocd/tool/old", "fields": map[string]any{"status": "succeeded", "revision": "m0",
 		"deployed_at": time.Now().Add(-150 * 24 * time.Hour).UTC().Format(time.RFC3339)}, "relations": map[string]any{"app": []any{map[string]any{"key": "c1/argocd/tool"}}}})
 	h.mu.Unlock()
-	e.o.ArgoServices = map[string]string{
-		"tool": toolKey,
-		"https://gitlab.example.com/ops/gitops/-/tree/main/apps/orders": platformKey + "/services/orders",
-		"c1/argocd/shop":    platformKey,
-		"c1/argocd/missing": toolKey,
-		"c1/argocd/ghost":   "gitlab/vendor/nothing",
-	}
+	linkApps(h, map[string]string{
+		"c1/argocd/tool":        toolKey,
+		"c2/argocd/tool":        toolKey,
+		"c1/argocd/orders-prod": platformKey + "/services/orders",
+		"c1/argocd/shop":        platformKey,
+		"c1/argocd/ghost":       "gitlab/vendor/nothing",
+	})
 
 	e.pushOutcomes(context.Background())
 
@@ -410,38 +421,10 @@ func TestAnArgoCDSyncGoesToTheServiceTheOperatorLinksItTo(t *testing.T) {
 		t.Error("a link to a service no watched repository holds placed a sync")
 	}
 	out := logs.String()
-	for _, want := range []string{`"app":"c1/argocd/shop"`, `"declared":"` + shopKey + `"`, `"service":"gitlab/vendor/nothing"`, `"link":"c1/argocd/missing"`} {
+	for _, want := range []string{`"app":"c1/argocd/shop"`, `"declared":"` + shopKey + `"`, `"service":"gitlab/vendor/nothing"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the logs do not say %s:\n%s", want, out)
 		}
-	}
-}
-
-func TestTheServiceTheHubNamesForAnAppPlacesItsSyncsOverTheOperatorsLink(t *testing.T) {
-	h := newEstate(t)
-	e := deployEngine(t, h, &forge{}, true)
-	argoHub(h, map[string][2]string{"c1/argocd/tool": {"https://charts.example.com", ""}, "c1/argocd/web": {"https://charts.example.com", ""}})
-	h.mu.Lock()
-	for i, a := range h.lists["argocd_app"] {
-		service := map[string]string{"c1/argocd/tool": "github/vendor/tool", "c1/argocd/web": "github/vendor/web"}[a["key"].(string)]
-		h.lists["argocd_app"][i]["relations"] = map[string]any{"service": []any{map[string]any{"key": service}}}
-	}
-	h.lists["sw_service"] = []map[string]any{
-		{"key": "github/vendor/tool", "fields": map[string]any{"path": nil}, "relations": map[string]any{}},
-		{"key": "github/vendor/web", "fields": map[string]any{"path": nil}, "relations": map[string]any{}},
-		{"key": "github/vendor/old", "fields": map[string]any{"path": nil}, "relations": map[string]any{}},
-	}
-	h.mu.Unlock()
-	// The operator's setting still names the app by its name, for another service.
-	e.o.ArgoServices = map[string]string{"tool": "github/vendor/old"}
-
-	e.pushOutcomes(context.Background())
-
-	if got := h.service(t, "c1/argocd/tool/1"); got != "github/vendor/tool" {
-		t.Errorf("a sync of an app the catalog places went to %q", got)
-	}
-	if got := h.service(t, "c1/argocd/web/1"); got != "github/vendor/web" {
-		t.Errorf("a sync of an app only the catalog places went to %q", got)
 	}
 }
 
@@ -451,7 +434,7 @@ func TestAnArgoCDSyncsOutcomeLandsWhenTheHubDecidesAccessFromItsService(t *testi
 	e := deployEngine(t, h, &forge{}, true)
 	toolKey, _ := track(e, "vendor/tool", &services.Found{Services: []services.Service{{ID: "", Path: "", Name: "tool"}}})
 	argoHub(h, map[string][2]string{"c1/argocd/tool": {"https://charts.example.com", ""}})
-	e.o.ArgoServices = map[string]string{"tool": toolKey}
+	linkApps(h, map[string]string{"c1/argocd/tool": toolKey})
 
 	e.pushOutcomes(context.Background())
 
@@ -534,7 +517,7 @@ func TestALinkPlacesSyncsOnAServiceOnlyTheHubHolds(t *testing.T) {
 	h.lists["it_incident"] = []map[string]any{{"key": "i1", "fields": map[string]any{"severity": "critical", "opened_at": stamp(30 * time.Minute), "mitigated_at": stamp(6 * time.Minute)},
 		"relations": map[string]any{"service": []any{map[string]any{"key": "github/vendor/tool"}}}}}
 	h.mu.Unlock()
-	e.o.ArgoServices = map[string]string{"tool": "github/vendor/tool", "c1/argocd/ghost": "gitlab/vendor/nothing"}
+	linkApps(h, map[string]string{"c1/argocd/tool": "github/vendor/tool", "c1/argocd/ghost": "gitlab/vendor/nothing"})
 
 	e.pushOutcomes(context.Background())
 

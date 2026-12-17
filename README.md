@@ -99,45 +99,29 @@ deploys:
   is this service's. The longest source named wins; two services naming the
   same one place neither.
 
-### How an operator says what an Argo CD app deploys
+### How an estate says what an Argo CD app deploys
 
 A service's repository cannot always name the apps that deploy it. A tool
 someone else wrote, or one whose source lives on another forge, may run
 from the estate's own GitOps repository, and naming that repository in the
-tool's source would tie the tool to one estate. The operator who runs
-Muster links those apps to their services in Muster's own settings
-instead, with `ARGOCD_SERVICES`: pairs of `<argocd app or source>=<service
-key>`, split by commas or line breaks.
+tool's source would tie the tool to one estate. The estate says it in its
+own catalog instead: an `argocd_app`'s `service` relation, which a catalog
+file in the estate's repository writes, names the service the app deploys.
 
-```text
-ARGOCD_SERVICES=
-  orders=gitlab/acme/orders
-  prod/argocd/billing=gitlab/acme/billing
-  https://gitlab.example.com/ops/gitops/-/tree/main/apps/jobs=gitlab/acme/jobs/pusher
-```
-
-- An app is named by its key on the hub (`prod/argocd/billing`), or by its
-  name, the key's last part (`orders`), which names every app so called, on
-  every cluster. A key beats a name.
-- A source is a repository's web address with a folder, written as for
-  `deploys.argocd`. It names every app read from that folder or under it;
-  the longest source wins, and two links of the same source to different
-  services place neither. A link naming the app beats a source.
-- The service key is any service the hub holds: one Muster found in a
+- The service is any service the hub holds: one Muster found in a
   repository it watches, or one another source wrote. A service no watched
   repository holds gets its syncs with their status, time, revision, and
   failed change, from the sync's status and the incidents on the service.
   Muster reads no commits for it, so its syncs count for deploy frequency
   and change failure rate, and its lead time, commit counts, fix-only flags,
   and the restores a fix would give stay empty. One info line per pass names
-  those services. A link to a service the hub does not hold, or one naming
-  no app the hub holds, is logged as a warning on every pass and places
-  nothing. It never stops a sweep. A pair it cannot read, or one app or source linked to two
-  services, stops Muster at start, like any setting it cannot use.
-- A link ranks with `deploys.argocd`, ahead of the workload and the folder.
-  Where the two place one app on different services, the link wins and the
-  conflict is logged: the operator runs the estate, and a service's file is
-  written once for every estate that runs it.
+  those services. A link to a service the hub does not hold is logged as a
+  warning on every pass and places nothing. It never stops a sweep.
+- The hub's link ranks with `deploys.argocd`, ahead of the workload and the
+  folder. Where the two place one app on different services, the hub wins
+  and the conflict is logged: the estate's catalog says what its apps
+  deploy, and a service's file is written once for every estate that runs
+  it.
 
 ### What a service's config files say it reaches
 
@@ -246,8 +230,8 @@ places stays without a service. A repository with several services no
 longer gives every deployment to its root service: the root gets the ones
 whose name or changed files point at it.
 
-An Argo CD sync is placed by the operator's link (`ARGOCD_SERVICES`) or the
-source a service's orrery.yaml names (`deploys.argocd`), the link winning
+An Argo CD sync is placed by the service the hub links its app to, or the
+source a service's orrery.yaml names (`deploys.argocd`), the hub winning
 where they disagree; else by its app's workload; else by its app's source
 when that sits inside a service's own folder in a watched repository. A
 repository's root holds every folder, so a source at a root is no evidence:
@@ -390,12 +374,11 @@ muster serve
 | `SYNC_CONCURRENCY` | Repositories read at once, 4. |
 | `BOT_AUTHORS` | More commit authors that count as automation, comma separated. |
 | `DEPLOY_COMPONENT_FIELDS` | The orrery.yaml `fields` whose value names a service in its deployments' environments and job names, comma separated: `deploy_component`. |
-| `ARGOCD_SERVICES` | The operator's links from an Argo CD app, by key or name, or from a source, to the service it deploys: `<argocd app or source>=<service key>` pairs, split by commas or line breaks. See "How an operator says what an Argo CD app deploys". |
 | `PROBE_PATHS` | Files or folders to look for in every repository, from its root, comma separated: `docs/notes,docs/guides`. Each repository's `paths_present` lists the ones its default branch holds, empty when it holds none, and stays unset when this is empty. It reads the file tree Muster already lists for services, so it costs no extra calls. A tree GitHub cuts short leaves `paths_present` unset, since a missing path may still be there. |
 | `FLAKY_WINDOW_RUNS`, `FLAKY_CLEAR_RUNS`, `FLAKY_MAX_AGE_DAYS` | The flaky rule: finished runs read, 20; passes in a row that clear it, 5; days evidence counts, 180. |
 | `ORRERY_URL` | The hub's machine surface. |
 | `ORRERY_TOKEN` | A source token, registered for the blueprints above, with a delete grant on `sw_deployment` so it can remove its copy of a job another source reports. |
-| `ORRERY_READ_TOKEN` | An access token that may read: Argo CD syncs, apps, workloads, incidents, and, when an `ARGOCD_SERVICES` link names a service no watched repository holds, services; with the door open, the `sw_checkout` blueprint, machines, and people. |
+| `ORRERY_READ_TOKEN` | An access token that may read: Argo CD syncs, apps, workloads, incidents, and services, for an app the hub links to a service, or a deployment another source reports, on a service no watched repository holds; with the door open, the `sw_checkout` blueprint, machines, and people. |
 | `TENDER_AUDIENCE` | Muster's own origin as machines call it, such as `https://muster.example.com`. With `DEVICE_CA_FILE`, opens the device door; neither set, it stays shut. |
 | `DEVICE_CA_FILE` | A PEM file of the estate's device authority: the root, or roots, a device certificate must chain to. |
 | `DEVICE_ID_FROM`, `DEVICE_PERSON_FROM` | Where the door reads the device and its person from the certificate, as platformkit's `device` package names them: `cn`, `email`, `upn`, `dns`, `uri`, or `uri:<scheme>`, comma separated, the first present winning. Default `cn`, and `email,upn`. |

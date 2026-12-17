@@ -121,10 +121,7 @@ func (e *Engine) pushOutcomes(ctx context.Context) {
 		} else {
 			found, mapping := outcomes.MapSyncs(syncs, apps, workloads, e.places(ctx, keys, apps), e.o.GitLabHost)
 			for _, c := range mapping.Conflicts {
-				e.o.Log.WarnContext(ctx, "a link and a service's orrery.yaml place one Argo CD app on different services; the link wins", "app", c.App, "linked", c.Linked, "declared", c.Declared)
-			}
-			for _, link := range mapping.Unmatched {
-				e.o.Log.WarnContext(ctx, "a link names an Argo CD app or source the hub holds no app for; it places nothing", "link", link)
+				e.o.Log.WarnContext(ctx, "the hub and a service's orrery.yaml place one Argo CD app on different services; the hub wins", "app", c.App, "linked", c.Linked, "declared", c.Declared)
 			}
 			var dropped outcomes.Skipped
 			incidents, dropped = outcomes.MapIncidents(raw, workloads, e.o.GitLabHost)
@@ -310,10 +307,9 @@ func (e *Engine) pathsOf(ctx context.Context, t *tracked, repoKey string) (outco
 	}, doubt
 }
 
-// places is what places Argo CD syncs: the links (the service the hub
-// names for an app, else the operator's ARGOCD_SERVICES), the sources each
-// tracked service's orrery.yaml names, and each tracked repository's
-// services.
+// places is what places Argo CD syncs: the service the hub names for each
+// app, the sources each tracked service's orrery.yaml names, and each
+// tracked repository's services.
 func (e *Engine) places(ctx context.Context, keys []string, apps []outcomes.HubApp) outcomes.Places {
 	var declared []outcomes.Declared
 	for _, k := range keys {
@@ -341,11 +337,6 @@ func (e *Engine) places(ctx context.Context, keys []string, apps []outcomes.HubA
 		}
 	}
 	links := map[string]string{}
-	for from, service := range e.o.ArgoServices {
-		links[from] = service
-	}
-	// A catalog file writes an app's service on the hub; it names the app
-	// by its key, so it wins over a link that names the app otherwise.
 	for _, a := range apps {
 		if len(a.Relations.Service) > 0 {
 			links[a.Key] = a.Relations.Service[0].Key
@@ -360,14 +351,14 @@ func (e *Engine) places(ctx context.Context, keys []string, apps []outcomes.HubA
 	}}
 }
 
-// linked is the links, by the app or source each names, each tied to the service
-// it names: one a watched repository holds, else one the hub holds, whoever
+// linked is the hub's links, by the app's key, each tied to the service it
+// names: one a watched repository holds, else one the hub holds, whoever
 // wrote it. A service only the hub holds has no repository Muster reads,
 // so its syncs carry no commits: they count for deploy frequency and change
 // failure rate, never for lead time. A link to a service neither holds is
 // logged and left out; one whose repository is not read yet waits for the
 // next pass.
-func (e *Engine) linked(ctx context.Context, keys []string, links map[string]string) []outcomes.Declared {
+func (e *Engine) linked(ctx context.Context, keys []string, links map[string]string) map[string]outcomes.Declared {
 	if len(links) == 0 {
 		return nil
 	}
@@ -391,7 +382,7 @@ func (e *Engine) linked(ctx context.Context, keys []string, links map[string]str
 		froms = append(froms, from)
 	}
 	sort.Strings(froms)
-	var out []outcomes.Declared
+	out := map[string]outcomes.Declared{}
 	for _, from := range froms {
 		service := strings.ToLower(strings.Trim(links[from], "/"))
 		s, ok := found[service]
@@ -414,18 +405,7 @@ func (e *Engine) linked(ctx context.Context, keys []string, links map[string]str
 			}
 			hubOnly[s.target.Key] = true
 		}
-		d := outcomes.Declared{From: from, RepoKey: s.repo, Target: s.target}
-		if strings.Contains(from, "://") {
-			ref, ok := outcomes.ParseRepoURL(from, e.o.GitLabHost)
-			if !ok {
-				e.o.Log.WarnContext(ctx, "a link names a source that is no repository's web address; the link is skipped", "link", from)
-				continue
-			}
-			d.Source = ref
-		} else {
-			d.App = from
-		}
-		out = append(out, d)
+		out[from] = outcomes.Declared{From: from, RepoKey: s.repo, Target: s.target}
 	}
 	if len(hubOnly) > 0 {
 		list := make([]string, 0, len(hubOnly))

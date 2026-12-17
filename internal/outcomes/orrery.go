@@ -393,8 +393,9 @@ func (r Reader) Read(ctx context.Context, from time.Time) ([]HubDeployment, []Hu
 }
 
 // Services reads every service the hub holds, whoever wrote it, with the
-// repository and folder it names. An operator's link may place syncs on one
-// that no watched repository holds.
+// repository and folder it names. An app the hub links to a service, or a
+// deployment another source reports, may sit on one no watched repository
+// holds.
 func (r Reader) Services(ctx context.Context) ([]HubService, error) {
 	list, err := Entities[HubService](ctx, r, Ask{Blueprint: "sw_service", Fields: []string{"path"}, Relations: []string{"repository"}})
 	if err != nil {

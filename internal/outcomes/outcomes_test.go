@@ -267,7 +267,7 @@ func TestMapSyncsSaysWhyEachWasLeftOut(t *testing.T) {
 	}
 }
 
-func TestALinkByKeyBeatsOneByNameAndBothBeatASource(t *testing.T) {
+func TestTheHubsLinkBeatsAServicesSourceAndTwoClaimsOnOneSourcePlaceNeither(t *testing.T) {
 	app := func(key, repo, path string) HubApp {
 		var a HubApp
 		a.Key, a.Fields.RepoURL, a.Fields.Path = key, repo, path
@@ -280,49 +280,38 @@ func TestALinkByKeyBeatsOneByNameAndBothBeatASource(t *testing.T) {
 		return d
 	}
 	to := func(from, service string) Declared {
-		d := Declared{From: from, RepoKey: service, Target: Target{Key: service}}
-		if ref, ok := ParseRepoURL(from, ""); ok {
-			d.Source = ref
-		} else {
-			d.App = from
-		}
-		return d
+		return Declared{From: from, RepoKey: service, Target: Target{Key: service}}
+	}
+	declared := func(folder, service string) Declared {
+		return Declared{Source: RepoRef{Provider: "github", FullName: "acme/gitops", Path: folder}, RepoKey: service, Target: Target{Key: service}}
 	}
 	apps := []HubApp{
 		app("prod/argocd/jobs", "https://github.com/acme/gitops", "apps/jobs"),
-		app("test/argocd/jobs", "https://github.com/acme/gitops", "apps/jobs"),
 		app("prod/argocd/web", "https://github.com/acme/gitops", "apps/web"),
 		app("prod/argocd/api", "https://github.com/acme/gitops", "apps/api"),
 	}
 	places := Places{
-		Linked: []Declared{
-			to("jobs", "github/acme/jobs"),
-			to("prod/argocd/jobs", "github/acme/jobs-prod"),
-			to("https://github.com/acme/gitops/tree/main/apps", "github/acme/apps"),
-			to("https://github.com/acme/gitops/tree/main/apps/api", "github/acme/api"),
-			to("https://github.com/acme/gitops/tree/release/apps/api", "github/acme/api-next"),
-			to("prod/argocd/gone", "github/acme/gone"),
+		Linked: map[string]Declared{
+			"prod/argocd/jobs": to("prod/argocd/jobs", "github/acme/jobs"),
+			"prod/argocd/web":  to("prod/argocd/web", "github/acme/apps"),
 		},
-		Declared: []Declared{{Source: RepoRef{Provider: "github", FullName: "acme/gitops", Path: "apps/web"}, RepoKey: "github/acme/web", Target: Target{Key: "github/acme/web"}}},
+		Declared: []Declared{declared("apps/web", "github/acme/web"), declared("apps/api", "github/acme/api"), declared("apps/api", "github/acme/api-next")},
 		Targets:  func(string) []Target { return nil },
 	}
-	got, m := MapSyncs([]HubDeployment{sync("prod/argocd/jobs"), sync("test/argocd/jobs"), sync("prod/argocd/web"), sync("prod/argocd/api")}, apps, nil, places, "")
+	got, m := MapSyncs([]HubDeployment{sync("prod/argocd/jobs"), sync("prod/argocd/web"), sync("prod/argocd/api")}, apps, nil, places, "")
 	services := map[string]string{}
 	for _, r := range got {
 		services[r.Key] = r.Service
 	}
-	want := map[string]string{"prod/argocd/jobs/1": "github/acme/jobs-prod", "test/argocd/jobs/1": "github/acme/jobs", "prod/argocd/web/1": "github/acme/apps"}
+	want := map[string]string{"prod/argocd/jobs/1": "github/acme/jobs", "prod/argocd/web/1": "github/acme/apps"}
 	if !reflect.DeepEqual(services, want) {
 		t.Errorf("services = %v, want %v", services, want)
 	}
 	if m.Skipped["ambiguous"] != 1 {
-		t.Errorf("two links of one source to two services placed it: skipped %v", m.Skipped)
+		t.Errorf("two services naming one source placed it: skipped %v", m.Skipped)
 	}
 	if want := []Conflict{{App: "prod/argocd/web", Linked: "github/acme/apps", Declared: "github/acme/web"}}; !reflect.DeepEqual(m.Conflicts, want) {
 		t.Errorf("conflicts = %v, want %v", m.Conflicts, want)
-	}
-	if want := []string{"prod/argocd/gone"}; !reflect.DeepEqual(m.Unmatched, want) {
-		t.Errorf("unmatched = %v, want %v", m.Unmatched, want)
 	}
 }
 

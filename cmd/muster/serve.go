@@ -99,7 +99,7 @@ func serve() error {
 		gitlabHost = u.Hostname()
 	}
 	engine := msync.New(msync.Options{Providers: providers, Store: store, Push: push, Read: reader, Tel: tel, Log: base.With("component", "sync"),
-		Bots: services.Bots{Extra: cfg.BotAuthors}, Probe: cfg.ProbePaths, Interval: cfg.SyncInterval, Concurrency: cfg.Concurrency, GitLabHost: gitlabHost, ComponentFields: cfg.ComponentFields, ArgoServices: cfg.ArgoServices,
+		Bots: services.Bots{Extra: cfg.BotAuthors}, Probe: cfg.ProbePaths, Interval: cfg.SyncInterval, Concurrency: cfg.Concurrency, GitLabHost: gitlabHost, ComponentFields: cfg.ComponentFields,
 		Flaky:     catalog.FlakyRule{Window: cfg.FlakyWindowRuns, Clear: cfg.FlakyClearRuns, MaxAge: time.Duration(cfg.FlakyMaxAgeDays) * 24 * time.Hour},
 		Checkouts: msync.CheckoutOptions{MachineBlueprint: cfg.MachineBlueprint, MachineMatch: cfg.MachineMatch, PersonBlueprint: cfg.PersonBlueprint, PersonMatch: cfg.PersonMatch}})
 	go engine.Run(ctx)
