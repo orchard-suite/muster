@@ -55,6 +55,16 @@ All notable changes to this project will be documented in this file. See [standa
 * one language list and open fields ([dafe517](https://github.com/orchard-suite/redgreen/commit/dafe5174f0f73ab5ec834e686569882f91c35749))
 * push forge deployments to orrery ([185abff](https://github.com/orchard-suite/redgreen/commit/185abff406076d4b4a343b502ade925caf96625e))
 
+## [4.0.0](https://github.com/orchard-suite/muster/compare/v3.6.0...v4.0.0) (2026-12-17)
+
+### ⚠ BREAKING CHANGES
+
+* **muster:** read argo app links only from hub ([a67f41f](https://github.com/orchard-suite/muster/commit/a67f41f49b793e94f10d7dbd6de881f24398837c))
+
+### Features
+
+* **muster:** read argo app links only from hub ([a67f41f](https://github.com/orchard-suite/muster/commit/a67f41f49b793e94f10d7dbd6de881f24398837c))
+
 ## [3.6.0](https://github.com/orchard-suite/muster/compare/v3.5.0...v3.6.0) (2026-12-17)
 
 ### Features
