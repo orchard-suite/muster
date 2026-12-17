@@ -157,7 +157,7 @@ func TestReadAsksOnlyForWhatItMaps(t *testing.T) {
 	}
 	want := map[string]struct{ fields, relations, filter string }{
 		"sw_workload":   {"repo", "", ""},
-		"argocd_app":    {"repo_url,path", "workload,environment", ""},
+		"argocd_app":    {"repo_url,path", "workload,environment,service", ""},
 		"sw_deployment": {"status,revision,deployed_at", "app", `{"and":[{"field":"deployed_at","op":"gte","value":"2026-05-01T00:00:00Z"},{"relation":"app"}]}`},
 		"it_incident":   {"severity,opened_at,started_at,mitigated_at,resolved_at", "service,workload", `{"and":[{"or":[{"field":"opened_at","op":"gte","value":"2026-05-01T00:00:00Z"},{"field":"started_at","op":"gte","value":"2026-05-01T00:00:00Z"}]},{"or":[{"relation":"service"},{"relation":"workload"}]}]}`},
 	}

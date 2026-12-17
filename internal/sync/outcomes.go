@@ -119,12 +119,12 @@ func (e *Engine) pushOutcomes(ctx context.Context) {
 		if err != nil {
 			e.o.Log.ErrorContext(ctx, "orrery read failed; outcomes count forge deployments alone", "error", err)
 		} else {
-			found, mapping := outcomes.MapSyncs(syncs, apps, workloads, e.places(ctx, keys), e.o.GitLabHost)
+			found, mapping := outcomes.MapSyncs(syncs, apps, workloads, e.places(ctx, keys, apps), e.o.GitLabHost)
 			for _, c := range mapping.Conflicts {
-				e.o.Log.WarnContext(ctx, "an ARGOCD_SERVICES link and a service's orrery.yaml place one Argo CD app on different services; the link wins", "app", c.App, "linked", c.Linked, "declared", c.Declared)
+				e.o.Log.WarnContext(ctx, "a link and a service's orrery.yaml place one Argo CD app on different services; the link wins", "app", c.App, "linked", c.Linked, "declared", c.Declared)
 			}
 			for _, link := range mapping.Unmatched {
-				e.o.Log.WarnContext(ctx, "ARGOCD_SERVICES names an Argo CD app or source the hub holds no app for; it places nothing", "link", link)
+				e.o.Log.WarnContext(ctx, "a link names an Argo CD app or source the hub holds no app for; it places nothing", "link", link)
 			}
 			var dropped outcomes.Skipped
 			incidents, dropped = outcomes.MapIncidents(raw, workloads, e.o.GitLabHost)
@@ -310,10 +310,11 @@ func (e *Engine) pathsOf(ctx context.Context, t *tracked, repoKey string) (outco
 	}, doubt
 }
 
-// places is what places Argo CD syncs: the operator's links, the sources
-// each tracked service's orrery.yaml names, and each tracked repository's
+// places is what places Argo CD syncs: the links (the service the hub
+// names for an app, else the operator's ARGOCD_SERVICES), the sources each
+// tracked service's orrery.yaml names, and each tracked repository's
 // services.
-func (e *Engine) places(ctx context.Context, keys []string) outcomes.Places {
+func (e *Engine) places(ctx context.Context, keys []string, apps []outcomes.HubApp) outcomes.Places {
 	var declared []outcomes.Declared
 	for _, k := range keys {
 		t := e.get(k)
@@ -339,7 +340,18 @@ func (e *Engine) places(ctx context.Context, keys []string) outcomes.Places {
 			}
 		}
 	}
-	return outcomes.Places{Linked: e.linked(ctx, keys), Declared: declared, Targets: func(key string) []outcomes.Target {
+	links := map[string]string{}
+	for from, service := range e.o.ArgoServices {
+		links[from] = service
+	}
+	// A catalog file writes an app's service on the hub; it names the app
+	// by its key, so it wins over a link that names the app otherwise.
+	for _, a := range apps {
+		if len(a.Relations.Service) > 0 {
+			links[a.Key] = a.Relations.Service[0].Key
+		}
+	}
+	return outcomes.Places{Linked: e.linked(ctx, keys, links), Declared: declared, Targets: func(key string) []outcomes.Target {
 		t := e.get(key)
 		if t == nil {
 			return nil
@@ -348,15 +360,15 @@ func (e *Engine) places(ctx context.Context, keys []string) outcomes.Places {
 	}}
 }
 
-// linked is the operator's ARGOCD_SERVICES links, each tied to the service
+// linked is the links, by the app or source each names, each tied to the service
 // it names: one a watched repository holds, else one the hub holds, whoever
 // wrote it. A service only the hub holds has no repository Muster reads,
 // so its syncs carry no commits: they count for deploy frequency and change
 // failure rate, never for lead time. A link to a service neither holds is
 // logged and left out; one whose repository is not read yet waits for the
 // next pass.
-func (e *Engine) linked(ctx context.Context, keys []string) []outcomes.Declared {
-	if len(e.o.ArgoServices) == 0 {
+func (e *Engine) linked(ctx context.Context, keys []string, links map[string]string) []outcomes.Declared {
+	if len(links) == 0 {
 		return nil
 	}
 	found := map[string]linkTarget{}
@@ -374,18 +386,18 @@ func (e *Engine) linked(ctx context.Context, keys []string) []outcomes.Declared 
 	var onHub map[string]linkTarget
 	hubRead := false
 	hubOnly := map[string]bool{}
-	froms := make([]string, 0, len(e.o.ArgoServices))
-	for from := range e.o.ArgoServices {
+	froms := make([]string, 0, len(links))
+	for from := range links {
 		froms = append(froms, from)
 	}
 	sort.Strings(froms)
 	var out []outcomes.Declared
 	for _, from := range froms {
-		service := strings.ToLower(strings.Trim(e.o.ArgoServices[from], "/"))
+		service := strings.ToLower(strings.Trim(links[from], "/"))
 		s, ok := found[service]
 		if !ok {
 			if repo := ownerOf(service+"/", unread); repo != "" {
-				e.o.Log.InfoContext(ctx, "ARGOCD_SERVICES link waits for its service's repository to be read", "link", from, "service", service, "repo", repo)
+				e.o.Log.InfoContext(ctx, "a link waits for its service's repository to be read", "link", from, "service", service, "repo", repo)
 				continue
 			}
 			if !hubRead {
@@ -393,11 +405,11 @@ func (e *Engine) linked(ctx context.Context, keys []string) []outcomes.Declared 
 				onHub = e.hubServices(ctx)
 			}
 			if onHub == nil {
-				e.o.Log.WarnContext(ctx, "ARGOCD_SERVICES names a service no watched repository holds, and the hub's services could not be read; the link is skipped this pass", "link", from, "service", service)
+				e.o.Log.WarnContext(ctx, "a link names a service no watched repository holds, and the hub's services could not be read; the link is skipped this pass", "link", from, "service", service)
 				continue
 			}
 			if s, ok = onHub[service]; !ok {
-				e.o.Log.WarnContext(ctx, "ARGOCD_SERVICES names a service the hub does not hold; the link is skipped", "link", from, "service", service)
+				e.o.Log.WarnContext(ctx, "a link names a service the hub does not hold; the link is skipped", "link", from, "service", service)
 				continue
 			}
 			hubOnly[s.target.Key] = true
@@ -406,7 +418,7 @@ func (e *Engine) linked(ctx context.Context, keys []string) []outcomes.Declared 
 		if strings.Contains(from, "://") {
 			ref, ok := outcomes.ParseRepoURL(from, e.o.GitLabHost)
 			if !ok {
-				e.o.Log.WarnContext(ctx, "ARGOCD_SERVICES names a source that is no repository's web address; the link is skipped", "link", from)
+				e.o.Log.WarnContext(ctx, "a link names a source that is no repository's web address; the link is skipped", "link", from)
 				continue
 			}
 			d.Source = ref
@@ -421,7 +433,7 @@ func (e *Engine) linked(ctx context.Context, keys []string) []outcomes.Declared 
 			list = append(list, k)
 		}
 		sort.Strings(list)
-		e.o.Log.InfoContext(ctx, "ARGOCD_SERVICES links place syncs on services no watched repository holds; their commits, and so their lead times, stay unknown", "services", list)
+		e.o.Log.InfoContext(ctx, "links place syncs on services no watched repository holds; their commits, and so their lead times, stay unknown", "services", list)
 	}
 	return out
 }

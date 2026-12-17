@@ -154,6 +154,8 @@ type HubApp struct {
 	Relations struct {
 		Workload    []related `json:"workload"`
 		Environment []related `json:"environment"`
+		// Service is the service a catalog file says the app deploys.
+		Service []related `json:"service"`
 	} `json:"relations"`
 }
 
@@ -368,7 +370,7 @@ func (r Reader) Read(ctx context.Context, from time.Time) ([]HubDeployment, []Hu
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("workloads: %w", err)
 	}
-	apps, err := Entities[HubApp](ctx, r, Ask{Blueprint: "argocd_app", Fields: []string{"repo_url", "path"}, Relations: []string{"workload", "environment"}})
+	apps, err := Entities[HubApp](ctx, r, Ask{Blueprint: "argocd_app", Fields: []string{"repo_url", "path"}, Relations: []string{"workload", "environment", "service"}})
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("argo cd apps: %w", err)
 	}

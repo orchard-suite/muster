@@ -273,8 +273,9 @@ func lastOther(succeeded []Record, group []Record) string {
 // Places is what places an Argo CD app's syncs in a repository and on one
 // of its services.
 type Places struct {
-	// Linked are the links the operator who runs Muster declares in its
-	// own settings (ARGOCD_SERVICES): an app by its key or name, or a source.
+	// Linked are the links: the service the hub names for an app (its
+	// `service` relation, by the app's key), and the operator's own settings
+	// (ARGOCD_SERVICES): an app by its key or name, or a source.
 	Linked []Declared
 	// Declared are the Argo CD sources services name in their orrery.yaml.
 	Declared []Declared
@@ -316,9 +317,9 @@ type Conflict struct {
 // MapSyncs turns the hub's Argo CD syncs into records of the repositories
 // Muster watches, each placed from the strongest signal there is:
 //
-//  1. Someone says which service the app deploys. The operator's link names
-//     the app, by key, then by name, or the source its manifests are read
-//     from; a service's orrery.yaml names that source. The longest source
+//  1. Someone says which service the app deploys. A link names the app, by
+//     key (the hub's own link does), then by name, or the source its
+//     manifests are read from; a service's orrery.yaml names that source. The longest source
 //     named wins; two links or two services naming the same one place
 //     neither. Where a link and an orrery.yaml disagree, the link wins: the
 //     operator runs this estate, and a service's file is written once for

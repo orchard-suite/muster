@@ -417,6 +417,34 @@ func TestAnArgoCDSyncGoesToTheServiceTheOperatorLinksItTo(t *testing.T) {
 	}
 }
 
+func TestTheServiceTheHubNamesForAnAppPlacesItsSyncsOverTheOperatorsLink(t *testing.T) {
+	h := newEstate(t)
+	e := deployEngine(t, h, &forge{}, true)
+	argoHub(h, map[string][2]string{"c1/argocd/tool": {"https://charts.example.com", ""}, "c1/argocd/web": {"https://charts.example.com", ""}})
+	h.mu.Lock()
+	for i, a := range h.lists["argocd_app"] {
+		service := map[string]string{"c1/argocd/tool": "github/vendor/tool", "c1/argocd/web": "github/vendor/web"}[a["key"].(string)]
+		h.lists["argocd_app"][i]["relations"] = map[string]any{"service": []any{map[string]any{"key": service}}}
+	}
+	h.lists["sw_service"] = []map[string]any{
+		{"key": "github/vendor/tool", "fields": map[string]any{"path": nil}, "relations": map[string]any{}},
+		{"key": "github/vendor/web", "fields": map[string]any{"path": nil}, "relations": map[string]any{}},
+		{"key": "github/vendor/old", "fields": map[string]any{"path": nil}, "relations": map[string]any{}},
+	}
+	h.mu.Unlock()
+	// The operator's setting still names the app by its name, for another service.
+	e.o.ArgoServices = map[string]string{"tool": "github/vendor/old"}
+
+	e.pushOutcomes(context.Background())
+
+	if got := h.service(t, "c1/argocd/tool/1"); got != "github/vendor/tool" {
+		t.Errorf("a sync of an app the catalog places went to %q", got)
+	}
+	if got := h.service(t, "c1/argocd/web/1"); got != "github/vendor/web" {
+		t.Errorf("a sync of an app only the catalog places went to %q", got)
+	}
+}
+
 func TestAnArgoCDSyncsOutcomeLandsWhenTheHubDecidesAccessFromItsService(t *testing.T) {
 	h := newEstate(t)
 	h.decides = []string{"service"}
@@ -545,7 +573,7 @@ func TestALinkPlacesSyncsOnAServiceOnlyTheHubHolds(t *testing.T) {
 		t.Error("a link to a service the hub does not hold placed a sync")
 	}
 	out := logs.String()
-	if !strings.Contains(out, `"msg":"ARGOCD_SERVICES names a service the hub does not hold; the link is skipped","link":"c1/argocd/ghost","service":"gitlab/vendor/nothing"`) {
+	if !strings.Contains(out, `"msg":"a link names a service the hub does not hold; the link is skipped","link":"c1/argocd/ghost","service":"gitlab/vendor/nothing"`) {
 		t.Errorf("the logs do not warn of the link to a service the hub does not hold:\n%s", out)
 	}
 	if strings.Contains(out, "no watched repository holds; the link is skipped") {
