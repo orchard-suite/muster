@@ -138,6 +138,7 @@ func (e *Engine) pushOutcomes(ctx context.Context) {
 
 	byScope := map[string][]sdk.Entity{}
 	var enrich []sdk.Entity
+	unguard := e.guard(ctx)
 	made := map[string]bool{}
 	for _, r := range records {
 		o := results[r.Key]
@@ -186,6 +187,9 @@ func (e *Engine) pushOutcomes(ctx context.Context) {
 			x = catalog.DeploymentEntity(r.Key, r.RepoKey, name+" to "+r.Environment, r.Service, dep, o)
 			scope = accountScope(t.account) + "/deployments"
 		}
+		if argo[r.Key] || other != "" {
+			x = unguard(x)
+		}
 		made[x.Key] = true
 		if _, changed := e.changed(ctx, x); !changed {
 			continue
@@ -203,6 +207,36 @@ func (e *Engine) pushOutcomes(ctx context.Context) {
 	e.dropUnmade(ctx, made, settled)
 	e.o.Log.InfoContext(ctx, "outcomes written", "deployments", len(records), "argo", len(argo), "incidents", len(incidents), "enriched", len(enrich))
 	span.End()
+}
+
+// guard answers what leaves off each relation the hub decides a
+// deployment's access from, for an entity another source owns: only the
+// owner may write one, and the hub refuses the whole entity, outcome and
+// all, when another source sends it. When the hub cannot say which those
+// are, every relation is left off, so the outcomes still land.
+func (e *Engine) guard(ctx context.Context) func(sdk.Entity) sdk.Entity {
+	guarded := map[string]bool{}
+	every := e.o.Read == nil
+	if !every {
+		all, names, err := e.o.Read.Decides(ctx, catalog.Deployment)
+		if err != nil {
+			e.o.Log.WarnContext(ctx, "what decides a deployment's access unreadable; outcomes are written without relations", "error", err)
+		}
+		every = err != nil || all
+		for _, n := range names {
+			guarded[n] = true
+		}
+	}
+	return func(x sdk.Entity) sdk.Entity {
+		rel := map[string]any{}
+		for name, v := range x.Relations {
+			if !every && !guarded[name] {
+				rel[name] = v
+			}
+		}
+		x.Relations = rel
+		return x
+	}
 }
 
 // declaresPipeline says whether a tracked repository's service still says it

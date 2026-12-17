@@ -31,6 +31,8 @@ type estate struct {
 	written map[string]sdk.Entity
 	deleted []string
 	lists   map[string][]map[string]any
+	// decides is what the hub decides a deployment's access from.
+	decides []string
 }
 
 func newEstate(t *testing.T) *estate {
@@ -67,6 +69,8 @@ func (h *estate) serve(w http.ResponseWriter, r *http.Request) {
 		h.deleted = append(h.deleted, key)
 		delete(h.written, key)
 		_, _ = w.Write([]byte(`{}`))
+	case r.Method == http.MethodGet && p == "/v1/blueprints/sw_deployment":
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "sw_deployment", "decides": map[string]any{"all": false, "names": append([]string{}, h.decides...)}})
 	case r.Method == http.MethodGet && p == "/v1/entities":
 		list := h.lists[r.URL.Query().Get("blueprint")]
 		if list == nil {
@@ -410,6 +414,33 @@ func TestAnArgoCDSyncGoesToTheServiceTheOperatorLinksItTo(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("the logs do not say %s:\n%s", want, out)
 		}
+	}
+}
+
+func TestAnArgoCDSyncsOutcomeLandsWhenTheHubDecidesAccessFromItsService(t *testing.T) {
+	h := newEstate(t)
+	h.decides = []string{"service"}
+	e := deployEngine(t, h, &forge{}, true)
+	toolKey, _ := track(e, "vendor/tool", &services.Found{Services: []services.Service{{ID: "", Path: "", Name: "tool"}}})
+	argoHub(h, map[string][2]string{"c1/argocd/tool": {"https://charts.example.com", ""}})
+	e.o.ArgoServices = map[string]string{"tool": toolKey}
+
+	e.pushOutcomes(context.Background())
+
+	h.mu.Lock()
+	x, ok := h.written["c1/argocd/tool/1"]
+	h.mu.Unlock()
+	if !ok {
+		t.Fatalf("no outcome written for the sync; written: %v", h.keys())
+	}
+	if _, sent := x.Relations["service"]; sent {
+		t.Error("the sync was sent its service, which only the source that owns it may write, so the hub would refuse its outcome")
+	}
+	if x.Relations["repository"] != toolKey {
+		t.Errorf("the sync's repository is %v, want %s", x.Relations["repository"], toolKey)
+	}
+	if _, judged := x.Fields["failed_change"]; !judged {
+		t.Errorf("the sync carries no failed_change: %v", x.Fields)
 	}
 }
 

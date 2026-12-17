@@ -353,6 +353,29 @@ func (r Reader) Records(ctx context.Context, blueprint string, fields ...string)
 	return Entities[HubRecord](ctx, r, Ask{Blueprint: blueprint, Fields: fields})
 }
 
+// Decides answers the names on a blueprint the hub decides access from. Only
+// the source that owns an entity writes one of them (`all` when every name
+// is), so an entity another source owns is enriched without them.
+func (r Reader) Decides(ctx context.Context, blueprint string) (all bool, names []string, err error) {
+	type definition struct {
+		Decides struct {
+			All   bool     `json:"all"`
+			Names []string `json:"names"`
+		} `json:"decides"`
+	}
+	address := r.URL + "/v1/blueprints/" + url.PathEscape(blueprint)
+	var def definition
+	if r.Fetch.Store == nil {
+		def, err = provider.Once(ctx, r.Fetch, address, provider.JSON[definition])
+	} else {
+		def, err = provider.Get(ctx, r.Fetch, address, provider.JSON[definition])
+	}
+	if err != nil {
+		return false, nil, err
+	}
+	return def.Decides.All, def.Decides.Names, nil
+}
+
 // Restricted says whether the hub gives a blueprint an access rule, so only
 // the people the rule lets in read its entities. An access token sees the
 // rule; a blueprint the hub does not have is not restricted.

@@ -39,7 +39,9 @@ https://github.com/orchard-suite/hedge/blob/main/docs/fixtures.md.
   service and per team. A forge job another source already reports with its
   job address (`Reported`, `HandOver`) is that source's deployment: Muster
   enriches it, deletes every copy the hub holds under its own name, and
-  writes none. `attribute.go` is the only place a deployment is placed on a
+  writes none. An entity another source owns is enriched without any
+  relation the hub decides its access from (`Decides`): only its owner may
+  write one, and the hub refuses the whole entity when another sends it. `attribute.go` is the only place a deployment is placed on a
   service (`Attribute` for forge deployments, `MapSyncs` for Argo CD syncs);
   it runs on every pass over the deployments kept for the window, so a rule
   change places old deployments too. An Argo CD app is placed first by what
