@@ -20,6 +20,8 @@ type Found struct {
 	Rules        int           `json:"rules"`
 	Services     []Service     `json:"services"`
 	Descriptions []Description `json:"descriptions,omitempty"`
+	// Roots are the repository's infra.yaml files and the service each names.
+	Roots []Root `json:"roots,omitempty"`
 	// Connections are the hosts the services' config files name.
 	Connections []Connection `json:"connections,omitempty"`
 	// Probed is the paths the estate asked to look for when this was read.
@@ -92,7 +94,13 @@ func Read(ctx context.Context, files Files, repoKey, repoName string, previous *
 	if err != nil {
 		return nil, Outcome{}, err
 	}
+	if err := out.roots(ctx, files, paths, repoKey); err != nil {
+		return nil, Outcome{}, err
+	}
 	out.Services = Detect(paths, reader.read, repoName, out.bounds(paths)...)
+	out.Services = Rooted(paths, reader.read, repoName, repoKey, out.Services, out.Roots, func(key string) bool {
+		return out.Describing(key) != nil || slices.ContainsFunc(out.Services, func(s Service) bool { return Key(repoKey, s.ID) == key })
+	})
 	out.connect(paths, reader.read)
 	if reader.err != nil {
 		return nil, Outcome{}, reader.err
@@ -111,6 +119,14 @@ func Read(ctx context.Context, files Files, repoKey, repoName string, previous *
 		out.Services[i].HumanChangedAt, out.Services[i].HumanChangedBy, out.Services[i].HumanChangedByEmail = last.HumanAt, last.HumanBy, last.HumanEmail
 	}
 	return out, Outcome{Read: reader.spent}, nil
+}
+
+// Key is a service's key: its repository's, and its folder below it.
+func Key(repoKey, id string) string {
+	if id == "" {
+		return repoKey
+	}
+	return repoKey + "/" + strings.ToLower(id)
 }
 
 // budgeted reads at most budget files, then answers "cannot read", so one

@@ -72,7 +72,9 @@ https://github.com/orchard-suite/hedge/blob/main/docs/fixtures.md.
   a rule, so every repository is read again. `Read` reads every
   `orrery.yaml` before it detects: a folder one names is a bound, read by
   the rules as a repository of its own, so a described folder is always one
-  service.
+  service. `infra.go` reads every `infra.yaml` as a Terraform root and the
+  service it names, by infra's own variable rules; `Rooted` in `detect.go`
+  makes the service a root names when no other rule found one.
 - `internal/jobs` follows CI jobs, from GitHub's `workflow_job` webhook and
   from each GitLab and Azure DevOps sync (`provider.JobReader`), for
   telemetry only: jobs waiting and running, wait and run times. Nothing in

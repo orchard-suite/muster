@@ -20,7 +20,7 @@ that one sweep, and each machine's next report, rebuild.
 | --- | --- | --- |
 | `sw_repository` | inventory | forge, account, default branch, archived, visibility, language, last push, branch protection, alert counts, pull requests failing checks, days idle, which `PROBE_PATHS` exist (`paths_present`), the health rules, a calculated `status` with `status_reason`, and `machines_with_unseen_work`, the machines whose checkout of it holds commits no remote has or files not committed |
 | `sw_pipeline` | inventory | one per workflow, build definition, or schedule: the latest default-branch run, schedule state, newest release build, 30-day success rate, median duration, a 60-day success trend, and a flaky flag. Runs stay on the forge. |
-| `sw_service` | inventory | each service found from the files that build it (folder, kind, language, icon, last human change, README, Dockerfile, tests), and its DORA measures. Every service of an archived repository is written `lifecycle: retired`, over what its `orrery.yaml` or a person says, and shows `archived` from its repository; a live repository's services keep the lifecycle a person or their file gives them. The one a repository's `orrery.yaml` describes also carries its logo, the APIs it calls (`consumes`, `will_consume`), and the fields and relations that place it in the estate's scheme. |
+| `sw_service` | inventory | each service found from the files that build it (folder, kind, language, icon, last human change, README, Dockerfile, tests, whether an `infra.yaml` names it a Terraform root), and its DORA measures. Every service of an archived repository is written `lifecycle: retired`, over what its `orrery.yaml` or a person says, and shows `archived` from its repository; a live repository's services keep the lifecycle a person or their file gives them. The one a repository's `orrery.yaml` describes also carries its logo, the APIs it calls (`consumes`, `will_consume`), and the fields and relations that place it in the estate's scheme. |
 | `sw_api` | inventory | each API a repository's `orrery.yaml` says its service provides: kind, description, and where its definition is read |
 | `sw_product_area` | inventory | each product area a repository's `orrery.yaml` declares: a named group of its service's features, with its documentation, under that service |
 | `sw_feature` | inventory | each feature a repository's `orrery.yaml` declares: one thing its service lets people and agents do, with its status, the release it arrived in, its documentation, and its surfaces as `kind: value`, in its area and under its service |
@@ -69,6 +69,17 @@ feature. A hub whose source may not write `sw_product_area` and
 A folder `infra.yaml` with Terraform under it is one Terraform project:
 two or more of them, or of Terraform roots that declare a backend, are one
 infrastructure service each, at the project's folder.
+
+Every `infra.yaml` on the default branch, at any depth outside a `.infra/`
+or `.terraform/` folder, is a Terraform root, and its service carries
+`infra_root: true`. The service is the one its `config.orrery.service`
+names, with its `${var.*}` resolved as infra resolves them, when that key is
+the repository's or a folder in it; otherwise the one in the `infra.yaml`'s
+folder. Where no service is at that key, Muster makes one: infrastructure,
+written in Terraform, in the folder its key names, or in the `infra.yaml`'s
+folder where the tree has no such folder. Every other service carries no
+`infra_root` value, so a page of roots counts one per `infra.yaml`, less any
+two that name one service.
 
 ### How a service says it deploys
 

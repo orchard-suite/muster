@@ -127,6 +127,11 @@ func (e *Engine) entities(ctx context.Context, key string, now time.Time) (writt
 		} else {
 			e.o.Log.DebugContext(ctx, "repository live; its services keep their own lifecycle", "repo", r.FullName, "services", len(out.services))
 		}
+		if len(t.found.Roots) > 0 {
+			e.o.Log.DebugContext(ctx, "infra.yaml roots mark their services", "repo", r.FullName, "roots", len(t.found.Roots))
+		} else {
+			e.o.Log.DebugContext(ctx, "no infra.yaml; no service is a root", "repo", r.FullName)
+		}
 		out.apis = catalog.APIEntities(r, t.found)
 		out.areas, out.features = catalog.AreaEntities(t.found), catalog.FeatureEntities(t.found)
 		out.connections = catalog.ConnectionEntities(r, t.found)

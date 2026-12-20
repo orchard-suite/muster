@@ -146,3 +146,26 @@ func TestRepositoryCarriesThePathsPresent(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyTheServiceAnInfraFileNamesIsARoot(t *testing.T) {
+	repo := &provider.Repo{Provider: provider.GitHub, FullName: "acme/edge"}
+	found := &services.Found{
+		Services: []services.Service{{ID: "", Name: "edge"}, {ID: "terraform", Path: "terraform", Name: "terraform"}},
+		Descriptions: []services.Description{{Descriptor: services.Descriptor{Service: "github/acme/edge/terraform",
+			Fields: map[string]any{"category": "Landing zone"}}, File: "orrery.yaml", Path: "terraform"}},
+		Roots: []services.Root{{File: "infra.yaml", Service: "github/acme/edge/terraform"}},
+	}
+	for _, archived := range []bool{false, true} {
+		repo.Archived = archived
+		svcs, bare := ServiceEntities(repo, found, nil)
+		if _, ok := svcs[0].Fields["infra_root"]; ok {
+			t.Errorf("archived %v: a service no infra.yaml names carries no value: %v", archived, svcs[0].Fields)
+		}
+		if svcs[1].Fields["infra_root"] != true || bare["github/acme/edge/terraform"].Fields["infra_root"] != true {
+			t.Errorf("archived %v: the named service is a root, placed or bare: %v", archived, svcs[1].Fields)
+		}
+		if archived && svcs[1].Fields["lifecycle"] != Retired {
+			t.Errorf("an archived repository's root is still retired: %v", svcs[1].Fields)
+		}
+	}
+}
