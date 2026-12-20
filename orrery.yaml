@@ -24,10 +24,10 @@ consumes:
 - gitlab/api
 - azuredevops/api
 - microsoft/entra
-# Product areas and features (decision 1011): what Muster lets people and
-# agents do, each feature with every door to it. Muster has no pages, agent
-# tools, or usage events.
-areas:
+# Domains and features (decisions 1011 and 1030): what Muster lets people
+# and agents do, each feature with every door to it. Muster has no pages,
+# agent tools, or usage events.
+domains:
 - id: forges
   title: Forges
 - id: machines
@@ -37,20 +37,20 @@ areas:
 features:
 - id: forge-sweep
   title: Forge sweep
-  area: forges
+  domain: forges
   status: released
   surfaces:
     jobs: [sweep]
 - id: webhooks
   title: Webhooks
-  area: forges
+  domain: forges
   status: released
   surfaces:
     api: ["POST /api/webhooks/github", "POST /api/webhooks/gitlab"]
     jobs: [webhook]
 - id: forge-setup
   title: Forge setup
-  area: forges
+  domain: forges
   status: released
   surfaces:
     commands: [muster setup github, muster setup gitlab, muster setup azuredevops]
@@ -58,13 +58,13 @@ features:
     api: ["GET /", "GET /callback"]
 - id: history-import
   title: History import
-  area: forges
+  domain: forges
   status: released
   surfaces:
     commands: [muster import-history]
 - id: machine-reports
   title: Machine reports
-  area: machines
+  domain: machines
   status: released
   since: 3.1.0
   surfaces:
@@ -72,7 +72,7 @@ features:
 # The operating feature holds the plumbing: the service itself and its health.
 - id: service
   title: Running Muster
-  area: operating
+  domain: operating
   status: released
   surfaces:
     commands: [muster serve]

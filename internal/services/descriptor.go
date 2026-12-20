@@ -22,20 +22,26 @@ type API struct {
 	Spec string `yaml:"spec" json:"spec,omitempty"`
 }
 
-// Area is one product area of a described service: a named group of its features.
-type Area struct {
+// Domain is one slice of a program's product: a named group of features,
+// which may come from several of the program's services (ORC-1030).
+type Domain struct {
 	ID    string `yaml:"id" json:"id"`
 	Title string `yaml:"title" json:"title"`
+	// Owner is the team that answers for it, by its key in the catalog;
+	// with none, the program's team does.
+	Owner string `yaml:"owner" json:"owner,omitempty"`
 	// Doc is its documentation: a Vantage workspace/document#anchor, or a URL.
 	Doc string `yaml:"doc" json:"doc,omitempty"`
 }
 
 // Feature is one thing a described service lets people and agents do: a
-// named group of the surfaces they reach it through, in one of its areas.
+// named group of the surfaces they reach it through, in one of its domains.
 type Feature struct {
 	ID     string `yaml:"id" json:"id"`
 	Title  string `yaml:"title" json:"title"`
-	Area   string `yaml:"area" json:"area"`
+	Domain string `yaml:"domain" json:"domain"`
+	// Area is the domain under the word the file used before domains (ORC-1030).
+	Area   string `yaml:"area" json:"-"`
 	Status string `yaml:"status" json:"status"`
 	// Since is the release it arrived in.
 	Since string `yaml:"since" json:"since,omitempty"`
@@ -58,10 +64,14 @@ func (f Feature) SurfaceList() []string {
 }
 
 // Descriptor is a repository's orrery.yaml: the service it says it is, the
-// APIs that service offers and calls, its product areas and features, and
-// its place in one estate's scheme.
+// program it is part of, the APIs that service offers and calls, its
+// domains and features, and its place in one estate's scheme.
 type Descriptor struct {
-	Service     string         `yaml:"service" json:"service"`
+	Service string `yaml:"service" json:"service"`
+	// Program is the program the service is part of, by its key: its
+	// domains are the program's, so two services of one program that name
+	// the same domain name one domain.
+	Program     string         `yaml:"program" json:"program,omitempty"`
 	Icon        *IconRef       `yaml:"icon" json:"icon,omitempty"`
 	Fields      map[string]any `yaml:"fields" json:"fields,omitempty"`
 	Relations   map[string]any `yaml:"relations" json:"relations,omitempty"`
@@ -69,8 +79,10 @@ type Descriptor struct {
 	Consumes    []string       `yaml:"consumes" json:"consumes,omitempty"`
 	WillConsume []string       `yaml:"will_consume" json:"willConsume,omitempty"`
 	Deploys     *Deploys       `yaml:"deploys" json:"deploys,omitempty"`
-	Areas       []Area         `yaml:"areas" json:"areas,omitempty"`
-	Features    []Feature      `yaml:"features" json:"features,omitempty"`
+	Domains     []Domain       `yaml:"domains" json:"domains,omitempty"`
+	// Areas are the domains under the word the file used before domains (ORC-1030).
+	Areas    []Domain  `yaml:"areas" json:"-"`
+	Features []Feature `yaml:"features" json:"features,omitempty"`
 }
 
 // Deploys says how the service reaches its environments where the forge's
@@ -102,10 +114,12 @@ var (
 	fieldName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	// APIKinds are the kinds of interface the hub's API blueprint takes.
 	APIKinds = []string{"rest", "graphql", "grpc", "event", "web", "mcp"}
-	// slug is an area's or a feature's id.
+	// slug is a program's, a domain's, or a feature's id.
 	slug = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
-	// FeatureStatuses are where a feature stands; released when the file does not say.
-	FeatureStatuses = []string{"preview", "released", "retiring"}
+	// FeatureStatuses are where a feature stands; released when the file
+	// does not say. A planned feature is named before it ships, so work can
+	// name it (ORC-1030).
+	FeatureStatuses = []string{"planned", "preview", "released", "retiring"}
 	// SurfaceKinds are the kinds of door a feature lists, in the order they are written.
 	SurfaceKinds = []string{"api", "pages", "tools", "commands", "jobs", "events"}
 )
@@ -168,24 +182,49 @@ func ParseDescriptor(text []byte, scope string) (*Descriptor, error) {
 		}
 		seen[a.ID] = true
 	}
-	if err := checkFeatures(d.Areas, d.Features); err != nil {
+	if d.Program != "" && !slug.MatchString(d.Program) {
+		return nil, fmt.Errorf("orrery.yaml: program %q is no key matching %s", d.Program, slug)
+	}
+	if len(d.Areas) > 0 {
+		if len(d.Domains) > 0 {
+			return nil, errors.New("orrery.yaml: lists both domains and areas, the word it replaced; keep domains")
+		}
+		d.Domains, d.Areas = d.Areas, nil
+	}
+	for i := range d.Features {
+		if ft := &d.Features[i]; ft.Domain == "" {
+			ft.Domain, ft.Area = ft.Area, ""
+		} else if ft.Area != "" {
+			return nil, fmt.Errorf("orrery.yaml: feature %q names both a domain and an area, the word it replaced; keep domain", ft.ID)
+		}
+	}
+	if err := checkFeatures(d.Domains, d.Features); err != nil {
 		return nil, err
 	}
 	return &d, nil
 }
 
-// checkFeatures refuses areas and features the hub would refuse: an id that
-// is no slug or is listed twice, a feature in an area the file lacks, an
-// unknown status or surface kind, and an area with no feature. A feature
-// with no status is released.
-func checkFeatures(areas []Area, features []Feature) error {
+// DomainKey is a domain's key: under its program where the file names one,
+// so every service of the program shares it, else under its service.
+func (d *Descriptor) DomainKey(id string) string {
+	if d.Program != "" {
+		return d.Program + "/" + id
+	}
+	return d.Service + "/" + id
+}
+
+// checkFeatures refuses domains and features the hub would refuse: an id
+// that is no slug or is listed twice, a feature in a domain the file lacks,
+// an unknown status or surface kind, and a domain with no feature. A
+// feature with no status is released.
+func checkFeatures(domains []Domain, features []Feature) error {
 	used := map[string]int{}
-	for i, a := range areas {
+	for i, a := range domains {
 		if !slug.MatchString(a.ID) || a.Title == "" {
-			return fmt.Errorf("orrery.yaml: areas[%d] needs an id matching %s and a title", i, slug)
+			return fmt.Errorf("orrery.yaml: domains[%d] needs an id matching %s and a title", i, slug)
 		}
 		if _, ok := used[a.ID]; ok {
-			return fmt.Errorf("orrery.yaml: area %q is listed twice", a.ID)
+			return fmt.Errorf("orrery.yaml: domain %q is listed twice", a.ID)
 		}
 		used[a.ID] = 0
 	}
@@ -199,10 +238,10 @@ func checkFeatures(areas []Area, features []Feature) error {
 			return fmt.Errorf("orrery.yaml: feature %q is listed twice", ft.ID)
 		}
 		seen[ft.ID] = true
-		if _, ok := used[ft.Area]; !ok {
-			return fmt.Errorf("orrery.yaml: feature %q is in area %q, which the file does not list", ft.ID, ft.Area)
+		if _, ok := used[ft.Domain]; !ok {
+			return fmt.Errorf("orrery.yaml: feature %q is in domain %q, which the file does not list", ft.ID, ft.Domain)
 		}
-		used[ft.Area]++
+		used[ft.Domain]++
 		if ft.Status == "" {
 			ft.Status = DefaultFeatureStatus
 		}
@@ -218,9 +257,9 @@ func checkFeatures(areas []Area, features []Feature) error {
 			}
 		}
 	}
-	for _, a := range areas {
+	for _, a := range domains {
 		if used[a.ID] == 0 {
-			return fmt.Errorf("orrery.yaml: area %q has no feature", a.ID)
+			return fmt.Errorf("orrery.yaml: domain %q has no feature", a.ID)
 		}
 	}
 	return nil
