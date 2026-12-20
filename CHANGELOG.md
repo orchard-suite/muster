@@ -55,6 +55,12 @@ All notable changes to this project will be documented in this file. See [standa
 * one language list and open fields ([dafe517](https://github.com/orchard-suite/redgreen/commit/dafe5174f0f73ab5ec834e686569882f91c35749))
 * push forge deployments to orrery ([185abff](https://github.com/orchard-suite/redgreen/commit/185abff406076d4b4a343b502ade925caf96625e))
 
+## [4.1.0](https://github.com/orchard-suite/muster/compare/v4.0.0...v4.1.0) (2026-12-20)
+
+### Features
+
+* **muster:** mark every infra.yaml terraform root ([5f19e8d](https://github.com/orchard-suite/muster/commit/5f19e8d8d55d1f810eafd83810edd4a8e35467df))
+
 ## [4.0.0](https://github.com/orchard-suite/muster/compare/v3.6.0...v4.0.0) (2026-12-17)
 
 ### ⚠ BREAKING CHANGES
