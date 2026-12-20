@@ -194,7 +194,7 @@ func ServiceEntities(r *provider.Repo, found *services.Found, icons map[string]s
 const Retired = "retired"
 
 // describe puts what an orrery.yaml says on its service: its logo, the APIs
-// it calls, and its place. An empty list is written as one, so a connector
+// it calls, its program, and its place. An empty list is written as one, so a connector
 // removed from the file leaves the catalog. A name the place shares with
 // what Muster reads takes the file's value. A service given a place is
 // kept in bare as it stood before.
@@ -204,14 +204,21 @@ func describe(e *sdk.Entity, d *services.Description, icons map[string]string, b
 	}
 	e.Relations["consumes"] = nonNil(d.Consumes)
 	e.Relations["will_consume"] = nonNil(d.WillConsume)
-	if len(d.Fields)+len(d.Relations) == 0 {
+	place := maps.Clone(d.Relations)
+	if d.Program != "" {
+		if place == nil {
+			place = map[string]any{}
+		}
+		place["program"] = d.Program
+	}
+	if len(d.Fields)+len(place) == 0 {
 		return
 	}
 	b := *e
 	b.Fields, b.Relations = maps.Clone(e.Fields), maps.Clone(e.Relations)
 	bare[e.Key] = b
 	maps.Copy(e.Fields, d.Fields)
-	maps.Copy(e.Relations, d.Relations)
+	maps.Copy(e.Relations, place)
 }
 
 // APIEntities are the APIs a repository's orrery.yaml files say their services offer.
@@ -228,26 +235,41 @@ func APIEntities(r *provider.Repo, found *services.Found) []sdk.Entity {
 	return out
 }
 
-// AreaEntities are the product areas a repository's orrery.yaml files declare.
-func AreaEntities(found *services.Found) []sdk.Entity {
+// DomainEntities are the domains a repository's orrery.yaml files declare.
+// Two services of one program that declare the same domain declare it
+// once: the first file read names it, and the domain sits under its
+// program (ORC-1030).
+func DomainEntities(found *services.Found) []sdk.Entity {
 	var out []sdk.Entity
+	seen := map[string]bool{}
 	for _, d := range found.Descriptions {
-		for _, a := range d.Areas {
-			out = append(out, sdk.Entity{Blueprint: Area, Key: d.Service + "/" + a.ID, Title: a.Title,
-				Fields: map[string]any{"doc": orNil(a.Doc)}, Relations: map[string]any{"service": d.Service}})
+		for _, a := range d.Domains {
+			key := d.DomainKey(a.ID)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			rel := map[string]any{"service": d.Service}
+			if d.Program != "" {
+				rel["program"] = d.Program
+			}
+			if a.Owner != "" {
+				rel["team"] = a.Owner
+			}
+			out = append(out, sdk.Entity{Blueprint: Domain, Key: key, Title: a.Title, Fields: map[string]any{"doc": orNil(a.Doc)}, Relations: rel})
 		}
 	}
 	return out
 }
 
-// FeatureEntities are the features a repository's orrery.yaml files declare, each in its area.
+// FeatureEntities are the features a repository's orrery.yaml files declare, each in its domain.
 func FeatureEntities(found *services.Found) []sdk.Entity {
 	var out []sdk.Entity
 	for _, d := range found.Descriptions {
 		for _, ft := range d.Features {
 			out = append(out, sdk.Entity{Blueprint: Feature, Key: d.Service + "/" + ft.ID, Title: ft.Title,
 				Fields:    map[string]any{"status": ft.Status, "since": orNil(ft.Since), "doc": orNil(ft.Doc), "surfaces": ft.SurfaceList()},
-				Relations: map[string]any{"area": d.Service + "/" + ft.Area, "service": d.Service}})
+				Relations: map[string]any{"domain": d.DomainKey(ft.Domain), "service": d.Service}})
 		}
 	}
 	return out

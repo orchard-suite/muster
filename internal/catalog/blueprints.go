@@ -97,7 +97,9 @@ const (
 	Pipeline   = "sw_pipeline"
 	Service    = "sw_service"
 	API        = "sw_api"
-	Area       = "sw_product_area"
+	Domain     = "sw_domain"
+	// Program is the core kind a service and a domain belong to.
+	Program    = "program"
 	Feature    = "sw_feature"
 	Deployment = "sw_deployment"
 	Issue      = "sw_issue"
@@ -306,7 +308,7 @@ func DORA(relation string) Fields {
 func ServiceBlueprint() sdk.Blueprint {
 	return sdk.Blueprint{
 		"id": Service, "title": "Service", "group": "Catalog", "icon": "azure_service_fabric_clusters", "formerly": []string{"service"},
-		"description": "One deployable piece of software, keyed by its repository path. muster finds each from the files that build it and writes where it lives, what it is, and what it is written in, with its DORA measures from its deployments. A repository's orrery.yaml adds the APIs its service offers and calls, and its product areas and features.",
+		"description": "One deployable piece of software, keyed by its repository path. muster finds each from the files that build it and writes where it lives, what it is, and what it is written in, with its DORA measures from its deployments. A repository's orrery.yaml adds its program, the APIs its service offers and calls, and its domains and features.",
 		"fields": join(Fields{
 			f("origin", typed("enum", "values", []string{"built", "adopted"}, "chip", true, "description", "Built here, or open source the estate runs. Every service muster finds is built here.")),
 			f("path", typed("string", "description", "Where it sits in its repository, empty for one that is the whole repository.")),
@@ -329,6 +331,7 @@ func ServiceBlueprint() sdk.Blueprint {
 			"repository":   map[string]any{"target": Repository, "many": false, "title": "Homed in", "inverseTitle": "Services"},
 			"consumes":     map[string]any{"target": API, "many": true, "title": "Consumes", "inverseTitle": "Consumed by", "description": "The APIs it calls today, from its repository's orrery.yaml."},
 			"will_consume": map[string]any{"target": API, "many": true, "title": "Will consume", "inverseTitle": "Wanted by", "description": "The APIs it should call and does not yet, from its repository's orrery.yaml."},
+			"program":      map[string]any{"target": Program, "many": false, "title": "Program", "inverseTitle": "Services", "description": "The program it is part of, from its repository's orrery.yaml."},
 		},
 	}
 }
@@ -349,15 +352,19 @@ func APIBlueprint() sdk.Blueprint {
 	}
 }
 
-// AreaBlueprint is a named group of a service's features, as its repository's orrery.yaml declares it.
-func AreaBlueprint() sdk.Blueprint {
+// DomainBlueprint is one slice of a program's product, as its repositories' orrery.yaml files declare it (ORC-1030).
+func DomainBlueprint() sdk.Blueprint {
 	return sdk.Blueprint{
-		"id": Area, "title": "Product area", "group": "Catalog",
-		"description": "Inventory: a named group of a service's features, keyed <service key>/<id>. muster writes each one a repository's orrery.yaml declares; one taken out of the file goes missing on the next read. Not a capability, which is what the organization can do.",
+		"id": Domain, "title": "Domain", "group": "Catalog", "formerly": []string{"sw_product_area"},
+		"description": "Inventory: one slice of a program's product, a named group of features that may come from several of its services, keyed <program key>/<id>, or <service key>/<id> where the file names no program. muster writes each one a repository's orrery.yaml declares; one taken out of every file goes missing on the next read. Not a capability, which is what the organization can do.",
 		"fields": Fields{
 			f("doc", typed("string", "title", "Documentation", "description", "Its documentation section: a Vantage workspace/document#anchor, or a URL.")),
 		},
-		"relations": map[string]any{"service": map[string]any{"target": Service, "many": false, "title": "Area of", "inverseTitle": "Product areas"}},
+		"relations": map[string]any{
+			"program": map[string]any{"target": Program, "many": false, "title": "Domain of", "inverseTitle": "Domains"},
+			"team":    map[string]any{"target": Team, "many": false, "title": "Owned by", "inverseTitle": "Owns domains", "inherit": "program.team"},
+			"service": map[string]any{"target": Service, "many": false, "title": "Declared by", "inverseTitle": "Domains"},
+		},
 	}
 }
 
@@ -365,15 +372,15 @@ func AreaBlueprint() sdk.Blueprint {
 func FeatureBlueprint() sdk.Blueprint {
 	return sdk.Blueprint{
 		"id": Feature, "title": "Feature", "group": "Catalog",
-		"description": "Inventory: one thing a service lets people and agents do, a named group of surfaces, keyed <service key>/<id>. muster writes each one a repository's orrery.yaml declares, in its product area; one taken out of the file goes missing on the next read.",
+		"description": "Inventory: one thing a service lets people and agents do, a named group of surfaces, keyed <service key>/<id>. muster writes each one a repository's orrery.yaml declares, in its domain; one taken out of the file goes missing on the next read.",
 		"fields": Fields{
-			f("status", typed("enum", "values", services.FeatureStatuses, "chip", true, "description", "Preview, released, or retiring, as its orrery.yaml says; released when it does not.")),
+			f("status", typed("enum", "values", services.FeatureStatuses, "chip", true, "description", "Planned, preview, released, or retiring, as its orrery.yaml says; released when it does not. Work may name a planned feature before it ships.")),
 			f("since", typed("string", "description", "The release it arrived in.")),
 			f("doc", typed("string", "title", "Documentation", "description", "Its documentation section: a Vantage workspace/document#anchor, or a URL.")),
 			f("surfaces", typed("array", "description", "The doors people and agents reach it through, each kind: value (api, pages, tools, commands, jobs, events). A value may be a pattern.")),
 		},
 		"relations": map[string]any{
-			"area":    map[string]any{"target": Area, "many": false, "title": "Product area", "inverseTitle": "Features"},
+			"domain":  map[string]any{"target": Domain, "many": false, "title": "Domain", "inverseTitle": "Features", "formerly": []string{"area"}},
 			"service": map[string]any{"target": Service, "many": false, "title": "Feature of", "inverseTitle": "Features"},
 		},
 	}
@@ -471,7 +478,7 @@ func IssueBlueprint() sdk.Blueprint {
 // Core is offered in one call, in this order; the hub accepts relations in
 // any order. Each blueprint here is Muster's own, so the hub takes it whole.
 func Core() []sdk.Blueprint {
-	return []sdk.Blueprint{RepositoryBlueprint(), PipelineBlueprint(), ServiceBlueprint(), APIBlueprint(), AreaBlueprint(), FeatureBlueprint(), DeploymentBlueprint(), IssueBlueprint(), ConnectionBlueprint(), CheckoutBlueprint()}
+	return []sdk.Blueprint{RepositoryBlueprint(), PipelineBlueprint(), ServiceBlueprint(), APIBlueprint(), DomainBlueprint(), FeatureBlueprint(), DeploymentBlueprint(), IssueBlueprint(), ConnectionBlueprint(), CheckoutBlueprint()}
 }
 
 // Blueprints are every definition Muster writes fields of: the core, then

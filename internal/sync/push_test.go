@@ -221,30 +221,34 @@ func TestAPlaceTheHubRefusesLeavesTheServiceStanding(t *testing.T) {
 	}
 }
 
-func TestAreasAndFeaturesArePushedUnderTheirServiceAndLeaveWithTheFile(t *testing.T) {
+func TestDomainsAndFeaturesArePushedUnderTheirProgramAndLeaveWithTheFile(t *testing.T) {
 	h := newHub(t)
 	e, a, key := described(t, h, nil)
 	ctx := context.Background()
 	d := &e.repos[key].found.Descriptions[0]
-	d.Areas = []services.Area{{ID: "orders", Title: "Orders", Doc: "shop/service#orders"}}
+	d.Program = "shop"
+	d.Domains = []services.Domain{{ID: "orders", Title: "Orders", Doc: "shop/service#orders"}}
 	d.Features = []services.Feature{
-		{ID: "place-order", Title: "Place an order", Area: "orders", Status: "released", Since: "1.4.0",
+		{ID: "place-order", Title: "Place an order", Domain: "orders", Status: "released", Since: "1.4.0",
 			Surfaces: map[string][]string{"api": {"POST /v1/orders"}, "pages": {"Checkout"}}},
-		{ID: "cancel-order", Title: "Cancel an order", Area: "orders", Status: "preview"},
+		{ID: "cancel-order", Title: "Cancel an order", Domain: "orders", Status: "preview"},
 	}
 
 	e.pushAccount(ctx, a, []string{key})
 
-	area := key + "/orders"
-	if !h.has(catalog.Area, area) || h.related(catalog.Area, area)["service"] != key {
-		t.Fatalf("the area is not under its service: %v", h.related(catalog.Area, area))
+	area := "shop/orders"
+	if !h.has(catalog.Domain, area) || h.related(catalog.Domain, area)["program"] != "shop" {
+		t.Fatalf("the domain is not under its program: %v", h.related(catalog.Domain, area))
 	}
-	if got := h.fields(catalog.Area, area)["doc"]; got != "shop/service#orders" {
-		t.Errorf("area doc = %v", got)
+	if got := h.fields(catalog.Domain, area)["doc"]; got != "shop/service#orders" {
+		t.Errorf("domain doc = %v", got)
+	}
+	if got := h.related(catalog.Service, key)["program"]; got != "shop" {
+		t.Errorf("the service is not in its program: %v", got)
 	}
 	place := key + "/place-order"
-	if rel := h.related(catalog.Feature, place); rel["area"] != area || rel["service"] != key {
-		t.Errorf("the feature is not in its area and service: %v", rel)
+	if rel := h.related(catalog.Feature, place); rel["domain"] != area || rel["service"] != key {
+		t.Errorf("the feature is not in its domain and service: %v", rel)
 	}
 	got := h.fields(catalog.Feature, place)
 	if got["status"] != "released" || got["since"] != "1.4.0" {
@@ -260,7 +264,7 @@ func TestAreasAndFeaturesArePushedUnderTheirServiceAndLeaveWithTheFile(t *testin
 	if h.has(catalog.Feature, key+"/cancel-order") {
 		t.Error("a feature taken out of the file is still in the catalog")
 	}
-	if !h.has(catalog.Feature, place) || !h.has(catalog.Area, area) {
+	if !h.has(catalog.Feature, place) || !h.has(catalog.Domain, area) {
 		t.Error("a feature still in the file went missing")
 	}
 }

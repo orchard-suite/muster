@@ -96,7 +96,7 @@ type written struct {
 	services    []sdk.Entity
 	bare        map[string]sdk.Entity
 	apis        []sdk.Entity
-	areas       []sdk.Entity
+	domains     []sdk.Entity
 	features    []sdk.Entity
 	connections []sdk.Entity
 	issues      []sdk.Entity
@@ -133,7 +133,7 @@ func (e *Engine) entities(ctx context.Context, key string, now time.Time) (writt
 			e.o.Log.DebugContext(ctx, "no infra.yaml; no service is a root", "repo", r.FullName)
 		}
 		out.apis = catalog.APIEntities(r, t.found)
-		out.areas, out.features = catalog.AreaEntities(t.found), catalog.FeatureEntities(t.found)
+		out.domains, out.features = catalog.DomainEntities(t.found), catalog.FeatureEntities(t.found)
 		out.connections = catalog.ConnectionEntities(r, t.found)
 	}
 	out.issues = e.issues(ctx, key, r, now)
@@ -287,8 +287,8 @@ func (e *Engine) pushRepo(ctx context.Context, key string) {
 	if allowed(catalog.API) {
 		e.run(ctx, sdk.Incremental, scope+"/apis", catalog.API, w.apis, nil)
 	}
-	if allowed(catalog.Area) {
-		e.run(ctx, sdk.Incremental, scope+"/areas", catalog.Area, w.areas, nil)
+	if allowed(catalog.Domain) {
+		e.run(ctx, sdk.Incremental, scope+"/domains", catalog.Domain, w.domains, nil)
 	}
 	if allowed(catalog.Feature) {
 		e.run(ctx, sdk.Incremental, scope+"/features", catalog.Feature, w.features, nil)
@@ -311,7 +311,7 @@ func (e *Engine) pushAccount(ctx context.Context, a provider.Account, keys []str
 		return
 	}
 	now := time.Now()
-	var repos, pipelines, svcs, apis, areas, features, connections, issues []sdk.Entity
+	var repos, pipelines, svcs, apis, domains, features, connections, issues []sdk.Entity
 	bare := map[string]sdk.Entity{}
 	clean, servicesRead := true, true
 	for _, k := range keys {
@@ -332,7 +332,7 @@ func (e *Engine) pushAccount(ctx context.Context, a provider.Account, keys []str
 		svcs = append(svcs, w.services...)
 		maps.Copy(bare, w.bare)
 		apis = append(apis, w.apis...)
-		areas = append(areas, w.areas...)
+		domains = append(domains, w.domains...)
 		features = append(features, w.features...)
 		connections = append(connections, w.connections...)
 		issues = append(issues, w.issues...)
@@ -358,8 +358,8 @@ func (e *Engine) pushAccount(ctx context.Context, a provider.Account, keys []str
 		if allowed(catalog.API) {
 			e.run(ctx, serviceMode, scope+"/apis", catalog.API, apis, nil)
 		}
-		if allowed(catalog.Area) {
-			e.run(ctx, serviceMode, scope+"/areas", catalog.Area, areas, nil)
+		if allowed(catalog.Domain) {
+			e.run(ctx, serviceMode, scope+"/domains", catalog.Domain, dedupe(domains), nil)
 		}
 		if allowed(catalog.Feature) {
 			e.run(ctx, serviceMode, scope+"/features", catalog.Feature, features, nil)
@@ -380,4 +380,18 @@ func (e *Engine) changed(ctx context.Context, x sdk.Entity) (string, bool) {
 	h := hex.EncodeToString(sum[:])
 	had, err := e.o.Store.Written(ctx, x.Blueprint, x.Key)
 	return h, err != nil || had != h
+}
+
+// dedupe keeps the first entity of each key: two repositories of one
+// program that declare the same domain declare one domain (ORC-1030).
+func dedupe(entities []sdk.Entity) []sdk.Entity {
+	seen := map[string]bool{}
+	out := entities[:0:0]
+	for _, x := range entities {
+		if !seen[x.Key] {
+			seen[x.Key] = true
+			out = append(out, x)
+		}
+	}
+	return out
 }
