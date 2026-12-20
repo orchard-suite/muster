@@ -55,6 +55,12 @@ All notable changes to this project will be documented in this file. See [standa
 * one language list and open fields ([dafe517](https://github.com/orchard-suite/redgreen/commit/dafe5174f0f73ab5ec834e686569882f91c35749))
 * push forge deployments to orrery ([185abff](https://github.com/orchard-suite/redgreen/commit/185abff406076d4b4a343b502ade925caf96625e))
 
+## [4.2.2](https://github.com/orchard-suite/muster/compare/v4.2.1...v4.2.2) (2026-12-20)
+
+### Bug Fixes
+
+* **muster:** let go of domains left as areas ([42f1d88](https://github.com/orchard-suite/muster/commit/42f1d885334eae14ddb5c0e59a732fee70efa356))
+
 ## [4.2.1](https://github.com/orchard-suite/muster/compare/v4.2.0...v4.2.1) (2026-12-20)
 
 ### Bug Fixes
