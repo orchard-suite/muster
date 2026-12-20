@@ -12,6 +12,7 @@ import (
 	"strings"
 	gosync "sync"
 	"testing"
+	"time"
 
 	"github.com/orchard-suite/muster/internal/catalog"
 	"github.com/orchard-suite/muster/internal/provider"
@@ -266,5 +267,37 @@ func TestDomainsAndFeaturesArePushedUnderTheirProgramAndLeaveWithTheFile(t *test
 	}
 	if !h.has(catalog.Feature, place) || !h.has(catalog.Domain, area) {
 		t.Error("a feature still in the file went missing")
+	}
+}
+
+// A part of the offer the hub refused is offered again once reoffer passes,
+// so a grant the estate adds later takes hold without a restart.
+func TestOfferTriesARefusedPartAgain(t *testing.T) {
+	var offers int
+	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		offers++
+		if offers == 1 {
+			_, _ = w.Write([]byte(`{"created":[],"extended":[],"kept":[],"rejected":[{"blueprint":"sw_domain","reason":"source \"muster\" may not write blueprint \"sw_domain\""}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"created":["sw_domain"],"extended":[],"kept":[],"rejected":[]}`))
+	}))
+	defer h.Close()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	o := newOffer(sdk.New(h.URL, "token", sdk.WithLogger(log)), log, CheckoutOptions{})
+	o.extras = map[string]sdk.Blueprint{}
+	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	o.now = func() time.Time { return clock }
+	allowed, _ := o.ready(context.Background())
+	if allowed(catalog.Domain) {
+		t.Fatal("a refused blueprint was allowed")
+	}
+	clock = clock.Add(reoffer - time.Second)
+	if allowed, _ = o.ready(context.Background()); allowed(catalog.Domain) || offers != 1 {
+		t.Fatalf("offered again before reoffer: %d offers", offers)
+	}
+	clock = clock.Add(time.Second)
+	if allowed, _ = o.ready(context.Background()); !allowed(catalog.Domain) || offers != 2 {
+		t.Fatalf("the refused part was not offered again: %d offers", offers)
 	}
 }

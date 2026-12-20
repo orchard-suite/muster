@@ -21,7 +21,9 @@ import (
 )
 
 // offer brings the blueprints once per start. A blueprint the hub refuses is
-// not written; the whole offer is tried again on the next push when it failed.
+// not written; the whole offer is tried again on the next push when it failed,
+// and after reoffer when the hub refused part of it, so a grant or a model
+// the estate fixes takes hold without a restart.
 // Each extra is offered on its own, because it reaches a blueprint the estate
 // may not have; a refused one is left out of what is written.
 type offer struct {
@@ -31,7 +33,13 @@ type offer struct {
 	mu      gosync.Mutex
 	done    bool
 	refused map[string]bool
+	// When the hub last refused part of the offer, and the clock that reads it.
+	refusedAt time.Time
+	now       func() time.Time
 }
+
+// reoffer is how long a refused part waits before the offer is made again.
+const reoffer = 10 * time.Minute
 
 // Extras an offer brings besides the core, by the name ready answers them under.
 const (
@@ -48,7 +56,7 @@ func newOffer(client *sdk.Client, log *slog.Logger, links CheckoutOptions) *offe
 	if links.PersonBlueprint != "" {
 		extras[extraCheckoutOwner] = catalog.CheckoutOwnerBlueprint(links.PersonBlueprint)
 	}
-	return &offer{client: client, log: log, extras: extras}
+	return &offer{client: client, log: log, extras: extras, now: time.Now}
 }
 
 // ready offers the blueprints when they have not been taken yet, and says
@@ -59,7 +67,7 @@ func (o *offer) ready(ctx context.Context) (func(string) bool, bool) {
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if !o.done {
+	if !o.done || (len(o.refused) > 0 && o.now().Sub(o.refusedAt) >= reoffer) {
 		res, err := o.client.OfferBlueprints(ctx, catalog.Core())
 		if res == nil {
 			o.log.ErrorContext(ctx, "orrery blueprint offer failed; tried again on the next push", "error", err)
@@ -77,7 +85,7 @@ func (o *offer) ready(ctx context.Context) (func(string) bool, bool) {
 				o.log.WarnContext(ctx, "orrery refused an extra; it is left out", "extra", name, "error", err)
 			}
 		}
-		o.done, o.refused = true, refused
+		o.done, o.refused, o.refusedAt = true, refused, o.now()
 		o.log.InfoContext(ctx, "orrery blueprints offered", "created", res.Created, "extended", res.Extended, "kept", res.Kept, "refused", len(refused))
 	}
 	refused := o.refused
