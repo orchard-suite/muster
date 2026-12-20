@@ -16,14 +16,6 @@ func RepoKey(kind provider.Kind, fullName string) string {
 	return strings.ToLower(string(kind) + "/" + fullName)
 }
 
-// ServiceKey is a service's key: its repository's, and its folder below it.
-func ServiceKey(repoKey, id string) string {
-	if id == "" {
-		return repoKey
-	}
-	return repoKey + "/" + strings.ToLower(id)
-}
-
 func stamp(t *time.Time) any {
 	if t == nil || t.IsZero() {
 		return nil
@@ -147,13 +139,14 @@ var languageIcons = map[string]string{
 // on the service in every write. bare holds, by key, each placed service
 // without its place: the names in a place are the estate's, and where the
 // hub lacks one, the service is written as bare holds it and stands without
-// its place.
+// its place. A service an infra.yaml names is a Terraform root; the rest
+// carry no value for it, so nothing changes on them.
 func ServiceEntities(r *provider.Repo, found *services.Found, icons map[string]string) (out []sdk.Entity, bare map[string]sdk.Entity) {
 	repo := RepoKey(r.Provider, r.FullName)
 	bare = map[string]sdk.Entity{}
 	described := map[string]bool{}
 	for _, s := range found.Services {
-		key := ServiceKey(repo, s.ID)
+		key := services.Key(repo, s.ID)
 		e := sdk.Entity{Blueprint: Service, Key: key, Title: s.Name, Icon: languageIcons[s.Language], Relations: map[string]any{"repository": repo}, Fields: map[string]any{
 			"origin": "built", "path": s.Path, "type": s.Type, "language": orNil(s.Language),
 			"last_changed_at": orNil(s.ChangedAt), "last_changed_by": orNil(s.ChangedBy), "last_changed_by_email": orNil(s.ChangedByEmail),
@@ -174,6 +167,14 @@ func ServiceEntities(r *provider.Repo, found *services.Found, icons map[string]s
 		e := sdk.Entity{Blueprint: Service, Key: d.Service, Title: d.Service[strings.LastIndex(d.Service, "/")+1:], Relations: map[string]any{"repository": repo}, Fields: map[string]any{"origin": "built", "path": d.Path}}
 		describe(&e, d, icons, bare)
 		out = append(out, e)
+	}
+	for i := range out {
+		if found.IsRoot(out[i].Key) {
+			out[i].Fields["infra_root"] = true
+			if b, ok := bare[out[i].Key]; ok {
+				b.Fields["infra_root"] = true
+			}
+		}
 	}
 	if r.Archived {
 		for i := range out {
@@ -275,7 +276,7 @@ func ConnectionEntities(r *provider.Repo, found *services.Found) []sdk.Entity {
 	}
 	var out []sdk.Entity
 	for _, c := range found.Connections {
-		service := ServiceKey(repo, c.Service)
+		service := services.Key(repo, c.Service)
 		to := c.Host
 		if c.Kind == services.AppInsights {
 			to = "App Insights " + c.AppInsightsKey
@@ -306,11 +307,11 @@ func DeploymentService(repoKey string, found *services.Found, folder string) str
 	}
 	for _, s := range found.Services {
 		if s.Path == folder {
-			return ServiceKey(repoKey, s.ID)
+			return services.Key(repoKey, s.ID)
 		}
 	}
 	if folder == "" && len(found.Services) == 1 {
-		return ServiceKey(repoKey, found.Services[0].ID)
+		return services.Key(repoKey, found.Services[0].ID)
 	}
 	return ""
 }

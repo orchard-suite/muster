@@ -16,7 +16,7 @@ import (
 
 // Rules is the version of the rules below. Bump it on any change, so every
 // repository is read again instead of trusting its last answer.
-const Rules = 16
+const Rules = 17
 
 // Service types.
 const (
@@ -241,6 +241,41 @@ func Detect(paths []string, read Reader, repoName string, bounds ...string) []Se
 			s.ID, s.Path = join(region, s.ID), join(region, s.Path)
 			services = append(services, s)
 		}
+	}
+	files := serviceFiles(paths, services, read)
+	for i := range services {
+		services[i].Files = files[i]
+	}
+	return services
+}
+
+// Rooted adds a service for each infra.yaml root that is no service yet,
+// as the rules make a Terraform root: keyed by the folder its key names,
+// sitting in that folder where the tree holds it and in the infra.yaml's
+// folder where it does not, infrastructure written in Terraform. held says
+// whether a key is a service already, found or described. What sits beside
+// each service is worked out again, since a new one may own some of it.
+func Rooted(paths []string, read Reader, repoName, repoKey string, services []Service, roots []Root, held func(key string) bool) []Service {
+	added := false
+	for _, r := range roots {
+		if held(r.Service) {
+			continue
+		}
+		id := strings.TrimPrefix(strings.TrimPrefix(r.Service, repoKey), "/")
+		if slices.ContainsFunc(services, func(s Service) bool { return strings.ToLower(s.ID) == id }) {
+			continue
+		}
+		dir := folderOf(paths, id)
+		if id != "" && !slices.ContainsFunc(paths, func(p string) bool { return strings.HasPrefix(p, dir+"/") }) {
+			dir = dirOf(r.File)
+		} else {
+			id = dir
+		}
+		services = append(services, Service{ID: id, Path: dir, Name: rootName(dir, repoName), Type: Infrastructure, Language: "Terraform"})
+		added = true
+	}
+	if !added {
+		return services
 	}
 	files := serviceFiles(paths, services, read)
 	for i := range services {

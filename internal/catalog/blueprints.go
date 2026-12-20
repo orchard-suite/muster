@@ -323,6 +323,7 @@ func ServiceBlueprint() sdk.Blueprint {
 			f("has_readme", typed("boolean", "title", "Has README", "description", "A README in its own folder, or in the nearest folder above it that holds no other service.")),
 			f("has_dockerfile", typed("boolean", "title", "Has Dockerfile", "description", "A Dockerfile that builds it.")),
 			f("has_tests", typed("boolean", "title", "Has tests", "description", "Automated tests that belong to it.")),
+			f("infra_root", typed("boolean", "title", "Terraform root", "description", "An infra.yaml names this service as a Terraform root.")),
 		}, DORA("<-"+Deployment+":service")),
 		"relations": map[string]any{
 			"repository":   map[string]any{"target": Repository, "many": false, "title": "Homed in", "inverseTitle": "Services"},

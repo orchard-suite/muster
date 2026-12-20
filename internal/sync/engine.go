@@ -363,7 +363,7 @@ func (e *Engine) pipelineDeployments(ctx context.Context, key string, repo *prov
 // one only an orrery.yaml names, the folder its key names.
 func targetPath(repoKey string, found *services.Found, service string) string {
 	for _, s := range found.Services {
-		if catalog.ServiceKey(repoKey, s.ID) == service {
+		if services.Key(repoKey, s.ID) == service {
 			return s.Path
 		}
 	}
@@ -397,7 +397,7 @@ func (e *Engine) targets(repoKey string, found *services.Found) []outcomes.Targe
 		out = append(out, t)
 	}
 	for _, s := range found.Services {
-		add(catalog.ServiceKey(repoKey, s.ID), s.Path)
+		add(services.Key(repoKey, s.ID), s.Path)
 	}
 	for _, d := range found.Descriptions {
 		add(d.Service, targetPath(repoKey, found, d.Service))

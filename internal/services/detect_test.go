@@ -499,11 +499,12 @@ func TestEachFolderInfraYamlIsATerraformRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A folder named test holds tests to the build-file rules; only an orrery.yaml says otherwise.
+	// A folder named test holds tests to the build-file rules, but its infra.yaml still makes it a root.
 	same(t, services(t, found), []string{
 		"preprod preprod infrastructure preprod",
 		"prod prod infrastructure prod",
 		"tenant tenant infrastructure tenant",
+		"test test infrastructure test",
 	})
 }
 
