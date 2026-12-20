@@ -368,6 +368,12 @@ func (e *Engine) pushAccount(ctx context.Context, a provider.Account, keys []str
 		}
 		if allowed(catalog.Domain) {
 			e.run(ctx, serviceMode, scope+"/domains", catalog.Domain, dedupe(domains), nil)
+			// Domains were product areas, pushed under scope/areas (ORC-1030). A domain
+			// whose key moved to its program is left there, and nothing else writes that
+			// scope, so a sweep lets go of it with an empty snapshot.
+			if serviceMode == sdk.Snapshot {
+				e.run(ctx, sdk.Snapshot, scope+"/areas", catalog.Domain, nil, nil)
+			}
 		}
 		if allowed(catalog.Feature) {
 			e.run(ctx, serviceMode, scope+"/features", catalog.Feature, features, nil)
