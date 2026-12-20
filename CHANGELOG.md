@@ -55,6 +55,12 @@ All notable changes to this project will be documented in this file. See [standa
 * one language list and open fields ([dafe517](https://github.com/orchard-suite/redgreen/commit/dafe5174f0f73ab5ec834e686569882f91c35749))
 * push forge deployments to orrery ([185abff](https://github.com/orchard-suite/redgreen/commit/185abff406076d4b4a343b502ade925caf96625e))
 
+## [4.2.1](https://github.com/orchard-suite/muster/compare/v4.2.0...v4.2.1) (2026-12-20)
+
+### Bug Fixes
+
+* **muster:** offer a refused blueprint again ([5cb5af0](https://github.com/orchard-suite/muster/commit/5cb5af0ee3f6ce1d06d7823dac80d629213fc46b))
+
 ## [4.2.0](https://github.com/orchard-suite/muster/compare/v4.1.0...v4.2.0) (2026-12-20)
 
 ### Features
