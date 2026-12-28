@@ -4,6 +4,7 @@
 # read this repository never lists it. `fields` and `relations` place it in the estate's platform
 # pillars (plat_pillar); an API key is the providing service's key and its id.
 service: github/orchard-suite/muster
+program: muster
 icon:
   name: muster
   file: logo.svg
