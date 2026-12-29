@@ -14,9 +14,10 @@ import (
 	"strings"
 )
 
-// Rules is the version of the rules below. Bump it on any change, so every
-// repository is read again instead of trusting its last answer.
-const Rules = 18
+// Rules is the version of how this package reads a repository: the rules
+// below, and what an orrery.yaml may say. Bump it on any change to either, so
+// every repository is read again instead of trusting its last answer.
+const Rules = 19
 
 // Service types.
 const (
