@@ -85,6 +85,25 @@ func TestAFileThatStillSaysAreasReadsAsDomains(t *testing.T) {
 	}
 }
 
+// A new product names its domains before their first features ship (ORC-1011).
+func TestADomainMayHaveNoFeatureYet(t *testing.T) {
+	domains := "domains:\n  - {id: costs, title: Costs}\n  - {id: budgets, title: Budgets}\n"
+	for name, features := range map[string]string{
+		"no feature in the file":  "",
+		"a feature in one domain": "features:\n  - {id: cost-by-namespace, title: Cost by namespace, domain: costs}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, err := ParseDescriptor([]byte(featuresHead+domains+features), "github/acme/tally")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(d.Domains) != 2 {
+				t.Errorf("domains = %+v, want both", d.Domains)
+			}
+		})
+	}
+}
+
 func TestADescriptorRefusesWhatTheHubWouldRefuse(t *testing.T) {
 	area := "domains:\n  - {id: costs, title: Costs}\n"
 	feature := func(extra string) string {
@@ -102,7 +121,6 @@ func TestADescriptorRefusesWhatTheHubWouldRefuse(t *testing.T) {
 		"an unknown status":             {area + feature(", status: beta"), `status "beta"`},
 		"an unknown surface kind":       {area + feature(", surfaces: {screens: [Costs]}"), `surface kind "screens"`},
 		"an empty surface":              {area + feature(`, surfaces: {pages: [""]}`), "empty pages surface"},
-		"a domain with no feature":      {area + "  - {id: budgets, title: Budgets}\n" + feature(""), `domain "budgets" has no feature`},
 		"an unknown key in a feature":   {area + feature(", owner: someone"), "field owner not found"},
 	}
 	for name, c := range cases {

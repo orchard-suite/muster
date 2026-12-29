@@ -70,9 +70,11 @@ before domains still says `areas` and `area`: Muster reads them as
 the whole file, as the hub would, for an id that is not a lowercase slug or
 is listed twice, a program that is no slug, a feature whose domain the file
 does not list, a status other than `planned`, `preview`, `released` (the
-default), or `retiring`, a surface kind other than `api`, `pages`,
-`tools`, `commands`, `jobs`, or `events`, and a domain with no feature. A
-planned feature is named before it ships, so work can name it. A hub whose
+default), or `retiring`, or a surface kind other than `api`, `pages`,
+`tools`, `commands`, `jobs`, or `events`. A domain may have no feature yet:
+a new product names its domains first, and each feature joins in the commit
+that ships it. A planned feature is named before it ships, so work can name
+it. A hub whose
 source may not write `sw_domain` and `sw_feature` refuses them at the
 offer; Muster logs it and writes the rest.
 
