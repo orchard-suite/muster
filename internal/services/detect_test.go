@@ -446,7 +446,7 @@ func envRepo(describe bool) map[string][]byte {
 		"deploy.sh":      []byte("#!/bin/sh\n"),
 	}
 	for _, env := range []string{"prod", "preprod", "test", "tenant"} {
-		files[env+"/infra.yaml"] = []byte("version: 1\n")
+		files[env+"/infra.yaml"] = []byte(project)
 		files[env+"/Dockerfile"] = []byte("FROM hashicorp/terraform\nCOPY terraform /tf\n")
 		files[env+"/terraform/main.tf"] = []byte(`resource "x" "y" {}`)
 		files[env+"/terraform/variables.tf"] = []byte(`variable "v" {}`)

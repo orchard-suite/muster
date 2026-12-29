@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"regexp"
@@ -40,35 +41,112 @@ func infraFiles(paths []string) []string {
 	return out
 }
 
-// roots reads every infra.yaml. Each names its service in
-// config.orrery.service, resolved as infra resolves it; one that names none,
-// cannot be read, or names a service of another repository is the service
-// in its own folder, and the last two are problems.
-func (f *Found) roots(ctx context.Context, files Files, paths []string, repoKey string) error {
-	f.Roots = nil
+// roots reads every infra.yaml. Only an infra project is a root
+// (InfraProject); another tool's file of the same name is named in
+// NotProjects. A file that cannot be read for it keeps the root the previous
+// read found there, and is no root until it can be read when none was. A
+// project names its service in config.orrery.service, resolved as infra
+// resolves it; one that names none or names a service of another repository
+// is the service in its own folder, and the last is a problem.
+func (f *Found) roots(ctx context.Context, files Files, paths []string, repoKey string, previous []Root) error {
+	f.Roots, f.NotProjects = nil, nil
 	for _, file := range infraFiles(paths) {
-		own := repoKey
-		if dir := path.Dir(file); dir != "." {
-			own += "/" + strings.ToLower(dir)
-		}
-		key := own
 		text, err := files.Read(ctx, file)
 		if err != nil {
 			return err
 		}
-		if text != nil {
-			named, err := InfraService(text)
-			switch {
-			case err != nil:
-				f.Problems = append(f.Problems, file+": "+err.Error()+"; it is the service in its own folder")
-			case named == "":
-			case named != repoKey && !strings.HasPrefix(named, repoKey+"/"):
-				f.Problems = append(f.Problems, fmt.Sprintf("%s: config.orrery.service %q is not %q or a folder in it; it is the service in its own folder", file, named, repoKey))
-			default:
-				key = named
-			}
+		project, why := false, error(nil)
+		if text == nil {
+			why = errors.New("it cannot be read")
+		} else {
+			project, why = InfraProject(text)
+		}
+		switch {
+		case why != nil:
+			f.unreadRoot(file, why, previous)
+			continue
+		case !project:
+			f.NotProjects = append(f.NotProjects, file)
+			continue
+		}
+		key := repoKey
+		if dir := path.Dir(file); dir != "." {
+			key += "/" + strings.ToLower(dir)
+		}
+		named, err := InfraService(text)
+		switch {
+		case err != nil:
+			f.Problems = append(f.Problems, file+": "+err.Error()+"; it is the service in its own folder")
+		case named == "":
+		case named != repoKey && !strings.HasPrefix(named, repoKey+"/"):
+			f.Problems = append(f.Problems, fmt.Sprintf("%s: config.orrery.service %q is not %q or a folder in it; it is the service in its own folder", file, named, repoKey))
+		default:
+			key = named
 		}
 		f.Roots = append(f.Roots, Root{File: file, Service: key})
+	}
+	return nil
+}
+
+// unreadRoot keeps the root an infra.yaml that cannot be read was before,
+// and says so.
+func (f *Found) unreadRoot(file string, why error, previous []Root) {
+	i := slices.IndexFunc(previous, func(r Root) bool { return r.File == file })
+	if i < 0 {
+		f.Problems = append(f.Problems, fmt.Sprintf("%s: %v, so whether it is an infra project is not known; it is no root until it can be read", file, why))
+		return
+	}
+	f.Roots = append(f.Roots, previous[i])
+	f.Problems = append(f.Problems, fmt.Sprintf("%s: %v, so whether it is an infra project is not known; the root it was, %s, stands", file, why, previous[i].Service))
+}
+
+// InfraProject says whether an infra.yaml is an infra project file, by what
+// infra has asked of every one since its first release: version 1, at least
+// one environment, and config.terraform.build_context. Any other file of the
+// name is another tool's. The keys are looked for as written, and their
+// values once infra's variables are resolved. An error says it cannot be
+// read for it: it is not YAML, or a file with infra's keys has variables
+// that do not resolve.
+func InfraProject(text []byte) (bool, error) {
+	var raw any
+	if err := yaml.Unmarshal(text, &raw); err != nil {
+		return false, fmt.Errorf("parsing YAML: %w", err)
+	}
+	if !infraShaped(raw, func(v any) bool { return v != nil }) {
+		return false, nil
+	}
+	resolved, err := interpolateInfraVars(text)
+	if err != nil {
+		return false, fmt.Errorf("interpolating variables: %w", err)
+	}
+	var doc any
+	if err := yaml.Unmarshal(resolved, &doc); err != nil {
+		return false, fmt.Errorf("parsing YAML: %w", err)
+	}
+	return infraShaped(doc, func(v any) bool {
+		switch v := v.(type) {
+		case int:
+			return v == 1
+		case map[string]any:
+			return len(v) > 0
+		case string:
+			return strings.TrimSpace(v) != ""
+		}
+		return false
+	}), nil
+}
+
+// infraShaped says whether doc holds version, environments, and
+// config.terraform.build_context, each as holds says.
+func infraShaped(doc any, holds func(any) bool) bool {
+	return holds(member(doc, "version")) && holds(member(doc, "environments")) &&
+		holds(member(member(member(doc, "config"), "terraform"), "build_context"))
+}
+
+// member is a mapping's value at key, or nil when v is no mapping.
+func member(v any, key string) any {
+	if m, ok := v.(map[string]any); ok {
+		return m[key]
 	}
 	return nil
 }
