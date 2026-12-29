@@ -20,8 +20,10 @@ type Found struct {
 	Rules        int           `json:"rules"`
 	Services     []Service     `json:"services"`
 	Descriptions []Description `json:"descriptions,omitempty"`
-	// Roots are the repository's infra.yaml files and the service each names.
+	// Roots are the repository's infra project files and the service each names.
 	Roots []Root `json:"roots,omitempty"`
+	// NotProjects are the infra.yaml files that are another tool's, so no root.
+	NotProjects []string `json:"notProjects,omitempty"`
 	// Connections are the hosts the services' config files name.
 	Connections []Connection `json:"connections,omitempty"`
 	// Probed is the paths the estate asked to look for when this was read.
@@ -94,7 +96,11 @@ func Read(ctx context.Context, files Files, repoKey, repoName string, previous *
 	if err != nil {
 		return nil, Outcome{}, err
 	}
-	if err := out.roots(ctx, files, paths, repoKey); err != nil {
+	var before []Root
+	if previous != nil {
+		before = previous.Roots
+	}
+	if err := out.roots(ctx, files, paths, repoKey, before); err != nil {
 		return nil, Outcome{}, err
 	}
 	out.Services = Detect(paths, reader.read, repoName, out.bounds(paths)...)

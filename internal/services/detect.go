@@ -16,7 +16,7 @@ import (
 
 // Rules is the version of the rules below. Bump it on any change, so every
 // repository is read again instead of trusting its last answer.
-const Rules = 17
+const Rules = 18
 
 // Service types.
 const (
@@ -792,6 +792,21 @@ func localeLess(a, b string) bool {
 // the folder that holds it.
 const InfraFile = "infra.yaml"
 
+// infraMarks says whether f is an infra.yaml that marks the Terraform beside
+// it as a root: every one but a file read as another tool's (InfraProject).
+// One that cannot be read marks it, as it always did.
+func infraMarks(f string, read Reader) bool {
+	if baseOf(f) != InfraFile {
+		return false
+	}
+	text, ok := read(f)
+	if !ok {
+		return true
+	}
+	project, err := InfraProject([]byte(text))
+	return project || err != nil
+}
+
 // terraformRoot says whether any Terraform here is applied on its own: it
 // keeps state in a backend, has variables files to apply with, or an
 // infra.yaml applies it.
@@ -799,7 +814,7 @@ func terraformRoot(files, terraform []string, read Reader) bool {
 	if len(terraform) == 0 {
 		return false
 	}
-	if slices.ContainsFunc(files, func(f string) bool { return reTfVars.MatchString(f) || baseOf(f) == InfraFile }) {
+	if slices.ContainsFunc(files, func(f string) bool { return reTfVars.MatchString(f) || infraMarks(f, read) }) {
 		return true
 	}
 	n := 0
@@ -825,7 +840,7 @@ func terraformRoot(files, terraform []string, read Reader) bool {
 func terraformRoots(files, terraform []string, read Reader) []string {
 	var roots []string
 	for _, f := range files {
-		if dir := dirOf(f); baseOf(f) == InfraFile && dir != "" && slices.ContainsFunc(terraform, func(tf string) bool { return within(tf, dir) }) {
+		if dir := dirOf(f); dir != "" && slices.ContainsFunc(terraform, func(tf string) bool { return within(tf, dir) }) && infraMarks(f, read) {
 			roots = append(roots, dir)
 		}
 	}

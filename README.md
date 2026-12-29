@@ -76,19 +76,25 @@ planned feature is named before it ships, so work can name it. A hub whose
 source may not write `sw_domain` and `sw_feature` refuses them at the
 offer; Muster logs it and writes the rest.
 
-A folder `infra.yaml` with Terraform under it is one Terraform project:
+A folder's infra project file with Terraform under it is one Terraform project:
 two or more of them, or of Terraform roots that declare a backend, are one
 infrastructure service each, at the project's folder.
 
 Every `infra.yaml` on the default branch, at any depth outside a `.infra/`
-or `.terraform/` folder, is a Terraform root, and its service carries
-`infra_root: true`. The service is the one its `config.orrery.service`
+or `.terraform/` folder, that is an infra project is a Terraform root, and
+its service carries `infra_root: true`. A project is told by what infra has
+asked of every project file since its first release: `version: 1`, at least
+one entry under `environments`, and `config.terraform.build_context`.
+Another tool's file of the same name is no root, and its folder is no
+service for it. A file that cannot be read, is not YAML, or has variables
+that do not resolve keeps the root it was at the last read, or is no root
+when it was none, and Muster logs it. The service is the one its `config.orrery.service`
 names, with its `${var.*}` resolved as infra resolves them, when that key is
 the repository's or a folder in it; otherwise the one in the `infra.yaml`'s
 folder. Where no service is at that key, Muster makes one: infrastructure,
 written in Terraform, in the folder its key names, or in the `infra.yaml`'s
 folder where the tree has no such folder. Every other service carries no
-`infra_root` value, so a page of roots counts one per `infra.yaml`, less any
+`infra_root` value, so a page of roots counts one per infra project, less any
 two that name one service.
 
 ### How a service says it deploys

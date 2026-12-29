@@ -436,6 +436,12 @@ func (e *Engine) services(ctx context.Context, p provider.Provider, t *tracked, 
 	for _, problem := range found.Problems {
 		e.o.Log.WarnContext(ctx, "a file cannot be used in full; what it could not say is left out", "repo", repo.FullName, "problem", problem)
 	}
+	for _, file := range found.NotProjects {
+		e.o.Log.InfoContext(ctx, "an infra.yaml is another tool's file, not an infra project; no root is made of it", "repo", repo.FullName, "file", file)
+	}
+	for _, r := range found.Roots {
+		e.o.Log.InfoContext(ctx, "an infra project names its service as a Terraform root", "repo", repo.FullName, "file", r.File, "service", r.Service)
+	}
 	for _, d := range found.Descriptions {
 		e.o.Log.InfoContext(ctx, "repo describes a service", "repo", repo.FullName, "file", d.File, "described", d.Service, "apis", len(d.Provides), "consumes", len(d.Consumes))
 	}
