@@ -215,18 +215,19 @@ func (d *Descriptor) DomainKey(id string) string {
 
 // checkFeatures refuses domains and features the hub would refuse: an id
 // that is no slug or is listed twice, a feature in a domain the file lacks,
-// an unknown status or surface kind, and a domain with no feature. A
-// feature with no status is released.
+// and an unknown status or surface kind. A domain may have no feature yet:
+// it is inventory of its own, and a feature is declared in the commit that
+// ships it (ORC-1011). A feature with no status is released.
 func checkFeatures(domains []Domain, features []Feature) error {
-	used := map[string]int{}
+	listed := map[string]bool{}
 	for i, a := range domains {
 		if !slug.MatchString(a.ID) || a.Title == "" {
 			return fmt.Errorf("orrery.yaml: domains[%d] needs an id matching %s and a title", i, slug)
 		}
-		if _, ok := used[a.ID]; ok {
+		if listed[a.ID] {
 			return fmt.Errorf("orrery.yaml: domain %q is listed twice", a.ID)
 		}
-		used[a.ID] = 0
+		listed[a.ID] = true
 	}
 	seen := map[string]bool{}
 	for i := range features {
@@ -238,10 +239,9 @@ func checkFeatures(domains []Domain, features []Feature) error {
 			return fmt.Errorf("orrery.yaml: feature %q is listed twice", ft.ID)
 		}
 		seen[ft.ID] = true
-		if _, ok := used[ft.Domain]; !ok {
+		if !listed[ft.Domain] {
 			return fmt.Errorf("orrery.yaml: feature %q is in domain %q, which the file does not list", ft.ID, ft.Domain)
 		}
-		used[ft.Domain]++
 		if ft.Status == "" {
 			ft.Status = DefaultFeatureStatus
 		}
@@ -255,11 +255,6 @@ func checkFeatures(domains []Domain, features []Feature) error {
 			if slices.Contains(values, "") {
 				return fmt.Errorf("orrery.yaml: feature %q lists an empty %s surface", ft.ID, kind)
 			}
-		}
-	}
-	for _, a := range domains {
-		if used[a.ID] == 0 {
-			return fmt.Errorf("orrery.yaml: domain %q has no feature", a.ID)
 		}
 	}
 	return nil
