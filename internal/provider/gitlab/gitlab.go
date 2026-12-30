@@ -590,6 +590,8 @@ func (p *Provider) Webhook(_ context.Context, h http.Header, body []byte) (provi
 		Project *struct {
 			PathWithNamespace string `json:"path_with_namespace"`
 		} `json:"project"`
+		Ref   string `json:"ref"`
+		After string `json:"after"`
 	}
 	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&payload); err != nil {
 		return provider.Delivery{}, fmt.Errorf("payload: %w", err)
@@ -597,6 +599,9 @@ func (p *Provider) Webhook(_ context.Context, h http.Header, body []byte) (provi
 	d := provider.Delivery{ID: h.Get("X-Gitlab-Event-UUID"), Event: h.Get("X-Gitlab-Event")}
 	if payload.Project != nil && payload.Project.PathWithNamespace != "" {
 		d.Repos = []string{payload.Project.PathWithNamespace}
+		if u, err := url.Parse(p.cfg.URL); err == nil && (d.Event == "Push Hook" || d.Event == "Tag Push Hook") {
+			d.Push = provider.NewPush(u.Host+"/"+payload.Project.PathWithNamespace, payload.Ref, payload.After)
+		}
 	}
 	return d, nil
 }

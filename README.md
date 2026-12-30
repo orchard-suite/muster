@@ -414,6 +414,7 @@ muster serve
 | `TENDER_EVERY_MINUTES` | How often a machine is asked to report, 15. |
 | `MACHINE_BLUEPRINT`, `MACHINE_MATCH_FIELD` | Where a checkout's machine is found: the blueprint, `it_workstation`, and the field that names the device, `hostname`. An empty blueprint links no machine. |
 | `PERSON_BLUEPRINT`, `PERSON_MATCH_FIELD` | Where a checkout's owner is found: the blueprint, `person`, and the field holding the device's person, `emails`. An empty blueprint links no owner. |
+| `BROKER_NAMESPACE`, `BROKER_TOPIC` | The estate's broker: an Azure Service Bus namespace and the topic each push goes on (see [Events](#events)). Set both, or neither for no events. Muster signs in with its own Azure identity (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_FEDERATED_TOKEN_FILE` in a cluster), which needs the Azure Service Bus Data Sender role on that topic. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` | OTLP traces and metrics; off when unset. |
 | `LOG_LEVEL` | `debug`, `info`, `warn`, or `error`. |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET` | The GitHub App. |
@@ -441,6 +442,20 @@ Azure DevOps sends none; the sweep covers it, and reads GitLab's and Azure
 DevOps's CI jobs too. GitHub's `workflow_job` reads nothing again: it is measured as telemetry, below. An App made
 before Muster asked for that event needs it ticked under the App's
 "Subscribe to events" (it needs no new permission).
+
+### Events
+
+With a broker set, each branch or tag a forge says was pushed becomes one
+CloudEvents 1.0 event on the topic, once the webhook's sender is checked:
+
+- `type` is `muster.repository.pushed`, `source` is `PUBLIC_URL`, `subject`
+  is the repository as `host/owner/name`, and `id` is the forge's delivery.
+- `data` holds `repository`, `branch` or `tag`, and `commit`.
+
+An event is a hint: a reader reads the repository again before it acts. A
+deleted branch or tag sends none, nor does an account that is not allowed.
+An event is saved in the state before the webhook is answered and sent from
+there, tried again while the broker is away, and dropped after a day.
 
 ### One-time setup
 
@@ -481,6 +496,8 @@ sweep, per repository read, and per outbound call, and these metrics:
 - `muster.webhook.lag`, from a delivery to its repository written
 - `muster.webhooks` by provider and outcome
 - `muster.push.entities` by blueprint and outcome
+- `muster.broker.events`, the events for the broker, by outcome: `sent`,
+  `failed` (tried again), `expired` (not taken in a day), or `unsaved`
 - `muster.device.reports`, the posts machines made, by outcome: `kept`,
   `late` (a newer one was already kept), `invalid`, or `version`
 - `muster.sweep.last_success`, the time of the last sweep that reached every forge

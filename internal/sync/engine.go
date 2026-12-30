@@ -49,6 +49,8 @@ type Options struct {
 	ComponentFields []string
 	// Checkouts says what a device's checkouts link to.
 	Checkouts CheckoutOptions
+	// Pushed hears each push once; nil hears none.
+	Pushed func(ctx context.Context, kind provider.Kind, delivery string, p provider.Push)
 }
 
 // tracked is one repository as the last read left it.
@@ -464,6 +466,9 @@ func (e *Engine) Webhook(ctx context.Context, kind provider.Kind, d provider.Del
 	}
 	e.o.Tel.Webhook(ctx, string(kind), "accepted")
 	e.o.Log.InfoContext(ctx, "webhook received", "provider", kind, "event", d.Event, "delivery", d.ID, "repos", d.Repos, "rediscover", d.Rediscover)
+	if d.Push != nil && e.o.Pushed != nil {
+		e.o.Pushed(ctx, kind, d.ID, *d.Push)
+	}
 	if d.Job != nil {
 		e.job(ctx, kind, *d.Job)
 	}

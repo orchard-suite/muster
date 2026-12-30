@@ -58,6 +58,11 @@ type Config struct {
 	PersonBlueprint  string
 	PersonMatch      string
 
+	// The estate's broker: an Azure Service Bus namespace and the topic
+	// pushes go on. Off unless both are set.
+	BrokerNamespace string
+	BrokerTopic     string
+
 	OtelEndpoint string
 	OtelService  string
 
@@ -162,6 +167,9 @@ func Parse(get func(string) string) (Config, error) {
 		PersonBlueprint:  str("PERSON_BLUEPRINT", "person"),
 		PersonMatch:      str("PERSON_MATCH_FIELD", "emails"),
 
+		BrokerNamespace: str("BROKER_NAMESPACE", ""),
+		BrokerTopic:     str("BROKER_TOPIC", ""),
+
 		OtelEndpoint: link("OTEL_EXPORTER_OTLP_ENDPOINT", ""),
 		OtelService:  str("OTEL_SERVICE_NAME", ""),
 
@@ -195,6 +203,9 @@ func Parse(get func(string) string) (Config, error) {
 	}
 	if (c.TenderAudience == "") != (c.DeviceCAFile == "") {
 		errs = append(errs, errors.New("TENDER_AUDIENCE and DEVICE_CA_FILE: set both to open the device door, or neither"))
+	}
+	if (c.BrokerNamespace == "") != (c.BrokerTopic == "") {
+		errs = append(errs, errors.New("BROKER_NAMESPACE and BROKER_TOPIC: set both to send pushes to a broker, or neither"))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return Config{}, fmt.Errorf("invalid configuration: %w", err)

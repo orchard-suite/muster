@@ -227,6 +227,27 @@ func TestWebhookChecksTheSignature(t *testing.T) {
 	}
 }
 
+func TestAPushSaysWhatMovedAndADeletedBranchOrAnUninvitedAccountSaysNothing(t *testing.T) {
+	key, _ := ParseKey(testKey)
+	p := &Provider{cfg: Config{WebhookSecret: "s3cret", Allowed: []string{"acme"}}, app: &appAuth{key: key}}
+	for _, c := range []struct {
+		body string
+		want *provider.Push
+	}{
+		{`{"ref":"refs/heads/feat/cards","after":"c1","repository":{"full_name":"acme/shop"}}`, &provider.Push{Repository: "github.com/acme/shop", Branch: "feat/cards", Commit: "c1"}},
+		{`{"ref":"refs/tags/v1.2.0","after":"c2","repository":{"full_name":"acme/shop"}}`, &provider.Push{Repository: "github.com/acme/shop", Tag: "v1.2.0", Commit: "c2"}},
+		{`{"ref":"refs/heads/old","after":"0000000000000000000000000000000000000000","repository":{"full_name":"acme/shop"}}`, nil},
+		{`{"ref":"refs/heads/main","after":"c3","repository":{"full_name":"stranger/shop"}}`, nil},
+	} {
+		m := hmac.New(sha256.New, []byte("s3cret"))
+		m.Write([]byte(c.body))
+		d, err := p.Webhook(context.Background(), http.Header{"X-Hub-Signature-256": {"sha256=" + hex.EncodeToString(m.Sum(nil))}, "X-Github-Event": {"push"}}, []byte(c.body))
+		if err != nil || !reflect.DeepEqual(d.Push, c.want) {
+			t.Errorf("%s gave %+v, %v; want %+v", c.body, d.Push, err, c.want)
+		}
+	}
+}
+
 func TestParseSchedules(t *testing.T) {
 	got := ParseSchedules("name: sync\non:\n  push:\n    branches: [main]\n  schedule:\n    - cron: '0 6 * * *'\n    - cron: \"30 18 * * 1-5\"\njobs: {}\n")
 	if want := []provider.Schedule{{Cron: "0 6 * * *", TimeZone: "UTC"}, {Cron: "30 18 * * 1-5", TimeZone: "UTC"}}; !reflect.DeepEqual(got, want) {

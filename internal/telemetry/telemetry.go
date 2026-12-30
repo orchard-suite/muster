@@ -49,6 +49,7 @@ type Telemetry struct {
 	syncDuration metric.Float64Histogram
 	webhookLag   metric.Float64Histogram
 	webhooks     metric.Int64Counter
+	events       metric.Int64Counter
 	pushes       metric.Int64Counter
 	reports      metric.Int64Counter
 	requests     metric.Float64Histogram
@@ -100,6 +101,8 @@ func Setup(ctx context.Context, endpoint, service, version string, log *slog.Log
 	t.webhookLag, err = m.Float64Histogram(Service+".webhook.lag", metric.WithUnit("s"), metric.WithDescription("From a webhook arriving to its repository pushed to Orrery, by provider."))
 	keep(err)
 	t.webhooks, err = m.Int64Counter(Service+".webhooks", metric.WithDescription("Webhook deliveries, by provider and outcome."))
+	keep(err)
+	t.events, err = m.Int64Counter(Service+".broker.events", metric.WithDescription("Events for the estate's broker, by outcome."))
 	keep(err)
 	t.pushes, err = m.Int64Counter(Service+".push.entities", metric.WithDescription("Entities written to Orrery, by blueprint and outcome."))
 	keep(err)
@@ -232,6 +235,12 @@ func (t *Telemetry) Synced(ctx context.Context, provider string, took time.Durat
 // Webhook counts one delivery by what became of it.
 func (t *Telemetry) Webhook(ctx context.Context, provider, outcome string) {
 	t.webhooks.Add(ctx, 1, metric.WithAttributes(attribute.String("provider", provider), attribute.String("outcome", outcome)))
+}
+
+// Event counts one event for the broker: sent, failed (tried again),
+// expired (the broker never took it in a day), or unsaved.
+func (t *Telemetry) Event(ctx context.Context, outcome string) {
+	t.events.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", outcome)))
 }
 
 // WebhookLag records the time from a delivery to its repository's push.
