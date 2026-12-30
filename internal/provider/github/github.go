@@ -412,6 +412,8 @@ func (p *Provider) Webhook(_ context.Context, h http.Header, body []byte) (provi
 			FullName string `json:"full_name"`
 		} `json:"repository"`
 		WorkflowJob *ghJob `json:"workflow_job"`
+		Ref         string `json:"ref"`
+		After       string `json:"after"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return provider.Delivery{}, fmt.Errorf("payload: %w", err)
@@ -426,6 +428,10 @@ func (p *Provider) Webhook(_ context.Context, h http.Header, body []byte) (provi
 	}
 	if payload.Repository != nil {
 		d.Repos = []string{payload.Repository.FullName}
+		// An installation nobody allowed is left alone here as it is in the sweep.
+		if owner, _, _ := strings.Cut(payload.Repository.FullName, "/"); d.Event == "push" && p.allowed(owner) {
+			d.Push = provider.NewPush("github.com/"+payload.Repository.FullName, payload.Ref, payload.After)
+		}
 	}
 	d.Rediscover = d.Event == "installation" || d.Event == "installation_repositories" || d.Event == "repository"
 	return d, nil

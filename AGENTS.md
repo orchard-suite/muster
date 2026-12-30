@@ -27,6 +27,10 @@ https://github.com/orchard-suite/hedge/blob/main/docs/fixtures.md.
   webhook delivery ids, runs for 60 days, forge deployments and the commits
   each carried for 200 days, open issues, services per repository, and a
   hash of what was last written. Losing it costs one sweep.
+- `internal/broker` puts each push on the estate's broker as a CloudEvent,
+  from an outbox in the state, so a broker that is away never holds up a
+  webhook. Muster's door is the one way forge events reach the broker, and
+  an event is made only from a delivery the door checked.
 - `internal/catalog` is what Orrery gets. `blueprints.go` offers the
   blueprints; `expressions.go` holds every calculation and is the only place
   one is written; `health.go` works out what only the runs can tell (a

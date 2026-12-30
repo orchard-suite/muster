@@ -6,6 +6,7 @@ package provider
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/orchard-suite/muster/internal/services"
@@ -262,6 +263,36 @@ type Delivery struct {
 	Rediscover bool
 	// Job is set when the delivery reports a CI job changing state.
 	Job *Job
+	// Push is set when the delivery reports commits or a tag pushed.
+	Push *Push
+}
+
+// Push is one branch or tag that moved, as a webhook reported it.
+type Push struct {
+	// Repository is host/owner/name.
+	Repository string `json:"repository"`
+	// Branch or Tag is what moved, without its refs/ prefix; one is set.
+	Branch string `json:"branch,omitempty"`
+	Tag    string `json:"tag,omitempty"`
+	// Commit is where it stands now.
+	Commit string `json:"commit"`
+}
+
+// NewPush reads a pushed ref; nil for one that was deleted, which brings
+// nothing to read, and for a ref that is no branch or tag.
+func NewPush(repository, ref, commit string) *Push {
+	if repository == "" || strings.Trim(commit, "0") == "" {
+		return nil
+	}
+	p := &Push{Repository: repository, Commit: commit}
+	if b, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+		p.Branch = b
+	} else if t, ok := strings.CutPrefix(ref, "refs/tags/"); ok {
+		p.Tag = t
+	} else {
+		return nil
+	}
+	return p
 }
 
 // Job states.

@@ -1,6 +1,6 @@
 // Package state is Muster's small, rebuildable store: per request URL the
 // ETag and the normalised facts read from that answer, never the raw body;
-// webhook delivery ids; the run, deployment, and issue facts that outlive one
+// webhook delivery ids; events the broker has not taken yet; the run, deployment, and issue facts that outlive one
 // forge answer, with the files each deployed range changed; and what was last
 // written to Orrery; and each device's last report. Losing the file costs
 // one full sweep, and each device's report until its next post.
@@ -31,6 +31,12 @@ CREATE TABLE IF NOT EXISTS deliveries (
   id TEXT PRIMARY KEY,
   at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS outbox (
+  id TEXT PRIMARY KEY,
+  event BLOB NOT NULL,
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS outbox_at ON outbox(at);
 CREATE TABLE IF NOT EXISTS runs (
   pipeline TEXT NOT NULL,
   id TEXT NOT NULL,
@@ -161,6 +167,36 @@ func (s *Store) Seen(ctx context.Context, id string, now time.Time) (bool, error
 	}
 	n, err := res.RowsAffected()
 	return n == 0, err
+}
+
+// PutEvent saves an event until the broker takes it; one already saved stays as it is.
+func (s *Store) PutEvent(ctx context.Context, id string, event []byte, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO outbox (id, event, at) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING`, id, event, now.UTC().Format(fixedStamp))
+	return err
+}
+
+// NextEvent is the oldest saved event; its id is empty when none waits.
+func (s *Store) NextEvent(ctx context.Context) (id string, event []byte, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT id, event FROM outbox ORDER BY at, rowid LIMIT 1`).Scan(&id, &event)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil, nil
+	}
+	return id, event, err
+}
+
+// ForgetEvent drops an event the broker took.
+func (s *Store) ForgetEvent(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM outbox WHERE id = ?`, id)
+	return err
+}
+
+// DropEvents drops every event saved before a time and says how many.
+func (s *Store) DropEvents(ctx context.Context, before time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM outbox WHERE at < ?`, before.UTC().Format(fixedStamp))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // PutRun keeps one run's facts under its pipeline.
