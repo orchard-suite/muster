@@ -46,10 +46,14 @@ const (
 	extraTeamDORA        = "team DORA fields"
 	extraCheckoutMachine = "checkout machine link"
 	extraCheckoutOwner   = "checkout owner link"
+	extraRepoProject     = "repository project link"
+	extraPipelineProject = "pipeline project link"
 )
 
 func newOffer(client *sdk.Client, log *slog.Logger, links CheckoutOptions) *offer {
-	extras := map[string]sdk.Blueprint{extraTeamDORA: catalog.TeamDORA()}
+	extras := map[string]sdk.Blueprint{
+		extraTeamDORA: catalog.TeamDORA(), extraRepoProject: catalog.ProjectLink(catalog.Repository), extraPipelineProject: catalog.ProjectLink(catalog.Pipeline),
+	}
 	if links.MachineBlueprint != "" {
 		extras[extraCheckoutMachine] = catalog.CheckoutMachineBlueprint(links.MachineBlueprint)
 	}
@@ -110,14 +114,18 @@ type written struct {
 	issues      []sdk.Entity
 }
 
-// entities shapes one repository from its last read. ok is false when it has none.
-func (e *Engine) entities(ctx context.Context, key string, now time.Time) (written, bool) {
+// entities shapes one repository from its last read, without the links to its
+// project the hub did not take. ok is false when it has none.
+func (e *Engine) entities(ctx context.Context, key string, now time.Time, allowed func(string) bool) (written, bool) {
 	t := e.get(key)
 	if t == nil || t.repo == nil {
 		return written{}, false
 	}
 	r := t.repo
 	out := written{repository: catalog.RepositoryEntity(r, t.found, now)}
+	if allowed(extraRepoProject) {
+		catalog.PutInProject(&out.repository, r)
+	}
 	release := catalog.JudgeRelease(r.Pipelines)
 	for _, p := range r.Pipelines {
 		history, err := state.Runs[provider.Run](ctx, e.o.Store, catalog.PipelineKey(key, p.ID))
@@ -126,7 +134,11 @@ func (e *Engine) entities(ctx context.Context, key string, now time.Time) (writt
 		}
 		h := catalog.Judge(p, r.DefaultBranch, history, release, e.o.Flaky, now)
 		e.o.Log.DebugContext(ctx, "pipeline judged", "repo", r.FullName, "pipeline", p.ID, "flaky", h.Flaky, "flakyClearsInRuns", h.FlakyClearsIn)
-		out.pipelines = append(out.pipelines, catalog.PipelineEntity(r, p, h))
+		x := catalog.PipelineEntity(r, p, h)
+		if allowed(extraPipelineProject) {
+			catalog.PutInProject(&x, r)
+		}
+		out.pipelines = append(out.pipelines, x)
 	}
 	if t.found != nil {
 		out.services, out.bare = catalog.ServiceEntities(r, t.found, e.logos(ctx, r, t.found))
@@ -278,7 +290,7 @@ func (e *Engine) pushRepo(ctx context.Context, key string) {
 		return
 	}
 	t := e.get(key)
-	w, ok := e.entities(ctx, key, time.Now())
+	w, ok := e.entities(ctx, key, time.Now(), allowed)
 	if t == nil || !ok {
 		return
 	}
@@ -330,7 +342,7 @@ func (e *Engine) pushAccount(ctx context.Context, a provider.Account, keys []str
 		if t != nil && t.found == nil {
 			servicesRead = false
 		}
-		w, ok := e.entities(ctx, k, now)
+		w, ok := e.entities(ctx, k, now, allowed)
 		if !ok {
 			clean = false
 			continue
@@ -351,6 +363,9 @@ func (e *Engine) pushAccount(ctx context.Context, a provider.Account, keys []str
 		e.o.Log.InfoContext(ctx, "account written without deleting; some repos did not read", "account", a.Login)
 	}
 	scope := accountScope(a)
+	if allowed(catalog.Project) {
+		e.pushProjects(ctx, a, scope)
+	}
 	if allowed(catalog.Repository) {
 		e.run(ctx, mode, scope, catalog.Repository, repos, nil)
 	}
@@ -385,6 +400,26 @@ func (e *Engine) pushAccount(ctx context.Context, a provider.Account, keys []str
 	if allowed(catalog.Issue) {
 		e.run(ctx, sdk.Incremental, scope+"/issues", catalog.Issue, issues, nil)
 	}
+}
+
+// pushProjects writes the account's projects on a forge that has them, as a
+// snapshot: one list names them all. A list that does not read writes none,
+// so nothing leaves the catalog for it.
+func (e *Engine) pushProjects(ctx context.Context, a provider.Account, scope string) {
+	p, ok := e.provider(a.Provider).(provider.ProjectReader)
+	if !ok {
+		return
+	}
+	projects, err := p.Projects(ctx, a)
+	if err != nil {
+		e.o.Log.ErrorContext(ctx, "projects unreadable; the catalog keeps the ones it has", "provider", a.Provider, "account", a.Login, "error", err)
+		return
+	}
+	list := make([]sdk.Entity, 0, len(projects))
+	for _, x := range projects {
+		list = append(list, catalog.ProjectEntity(a.Provider, a, x))
+	}
+	e.run(ctx, sdk.Snapshot, scope+"/projects", catalog.Project, list, nil)
 }
 
 // changed says whether an entity differs from what was last written for it.

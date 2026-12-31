@@ -95,6 +95,7 @@ func window(field, last, offset string) map[string]any {
 const (
 	Repository = "sw_repository"
 	Pipeline   = "sw_pipeline"
+	Project    = "sw_forge_project"
 	Service    = "sw_service"
 	API        = "sw_api"
 	Domain     = "sw_domain"
@@ -475,10 +476,42 @@ func IssueBlueprint() sdk.Blueprint {
 	}
 }
 
+// ProjectBlueprint is a forge's own group of repositories and pipelines.
+func ProjectBlueprint() sdk.Blueprint {
+	return sdk.Blueprint{
+		"id": Project, "title": "Forge project", "group": "Catalog", "icon": "folder",
+		"description": "A project on a forge that groups repositories and pipelines, keyed <forge>/<account>/<name>: an Azure DevOps project. GitHub and GitLab have none; there a repository stands under its account or group.",
+		"fields": Fields{
+			f("description", typed("string")),
+			f("url", typed("url", "title", "Project")),
+			f("provider", typed("string", "chip", true, "description", "The forge: azuredevops.")),
+			f("organization", typed("string", "chip", true, "description", "The account the project lives under.")),
+			f("name", typed("string", "description", "The project's name on the forge.")),
+			f("visibility", typed("enum", "values", []string{"public", "private"})),
+		},
+		"relations": map[string]any{},
+	}
+}
+
+// InProject is the relation a repository and a pipeline carry to their project.
+const InProject = "forge_project"
+
+// ProjectLink is the relation from a blueprint to the project it lives in,
+// offered on its own: a hub that refuses the project's blueprint still takes
+// the repositories and the pipelines.
+func ProjectLink(from string) sdk.Blueprint {
+	title, inverse := "Repository", "Repositories"
+	if from == Pipeline {
+		title, inverse = "Pipeline", "Pipelines"
+	}
+	return sdk.Blueprint{"id": from, "title": title, "fields": Fields{},
+		"relations": map[string]any{InProject: map[string]any{"target": Project, "many": false, "title": "Forge project", "inverseTitle": inverse}}}
+}
+
 // Core is offered in one call, in this order; the hub accepts relations in
 // any order. Each blueprint here is Muster's own, so the hub takes it whole.
 func Core() []sdk.Blueprint {
-	return []sdk.Blueprint{RepositoryBlueprint(), PipelineBlueprint(), ServiceBlueprint(), APIBlueprint(), DomainBlueprint(), FeatureBlueprint(), DeploymentBlueprint(), IssueBlueprint(), ConnectionBlueprint(), CheckoutBlueprint()}
+	return []sdk.Blueprint{RepositoryBlueprint(), PipelineBlueprint(), ServiceBlueprint(), APIBlueprint(), DomainBlueprint(), FeatureBlueprint(), DeploymentBlueprint(), IssueBlueprint(), ConnectionBlueprint(), CheckoutBlueprint(), ProjectBlueprint()}
 }
 
 // Blueprints are every definition Muster writes fields of: the core, then

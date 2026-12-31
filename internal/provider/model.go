@@ -40,6 +40,17 @@ type RepoRef struct {
 	FullName string `json:"fullName"`
 }
 
+// Project is a group of repositories and pipelines a forge keeps under an
+// account, such as an Azure DevOps project.
+type Project struct {
+	// FullName is the account's name and the project's, as "account/project".
+	FullName    string `json:"fullName"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Visibility  string `json:"visibility"`
+	URL         string `json:"url"`
+}
+
 // Run triggers.
 const (
 	TriggerPush     = "push"
@@ -217,11 +228,13 @@ type Facts struct {
 
 // Repo is one repository as one sync read it.
 type Repo struct {
-	ID            string        `json:"id"`
-	Provider      Kind          `json:"provider"`
-	AccountLogin  string        `json:"accountLogin"`
-	Name          string        `json:"name"`
-	FullName      string        `json:"fullName"`
+	ID           string `json:"id"`
+	Provider     Kind   `json:"provider"`
+	AccountLogin string `json:"accountLogin"`
+	Name         string `json:"name"`
+	FullName     string `json:"fullName"`
+	// Project is the FullName of the project it lives in, "" on a forge with none.
+	Project       string        `json:"project,omitempty"`
 	URL           string        `json:"url"`
 	Description   string        `json:"description,omitempty"`
 	DefaultBranch string        `json:"defaultBranch"`
@@ -353,6 +366,12 @@ type Provider interface {
 type JobReader interface {
 	// Jobs lists the repository's recent jobs, newest first.
 	Jobs(ctx context.Context, a Account, r *Repo) ([]Job, error)
+}
+
+// ProjectReader is a forge that groups an account's repositories in projects.
+type ProjectReader interface {
+	// Projects lists every project of the account, one with no repository too.
+	Projects(ctx context.Context, a Account) ([]Project, error)
 }
 
 // Webhooks is a forge that sends webhooks.
