@@ -94,8 +94,12 @@ https://github.com/orchard-suite/hedge/blob/main/docs/fixtures.md.
   each service and keep host and database names only; no value ever leaves
   them.
   `internal/telemetry` is logs, traces, and metrics.
+- `internal/server` is the one port, behind platformkit's `guard`: every
+  route is refused until it is on the public list there, with why, and
+  `shut_test.go` holds it. Never serve a route around it. What a delivery may
+  set off is checked against the allowed accounts in its forge's package.
 - `internal/tender` is the two calls Tender makes, behind platformkit's
-  `device` door, the only part of platformkit Muster takes. It holds a post
+  `device` door. It holds a post
   to the reader's report version 1, refusing any field version 1 lacks, and
   keeps it whole in `internal/state` in place of the device's last one.
   `internal/machines` is what is kept of a device and its report.

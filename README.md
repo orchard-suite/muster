@@ -400,6 +400,7 @@ muster serve
 | `PORT` | HTTP port, 8080. |
 | `DATA_DIR` | Where `state.sqlite` lives, `./data`. |
 | `PUBLIC_URL` | Where forges reach the webhooks. |
+| `CLIENT_ADDRESS_HEADER` | The header the proxy in front writes the caller's address to, such as `Cf-Connecting-Ip`, for logs and for telling callers apart. Set it only where the proxy replaces what a caller sent; unset, the connection's own address. |
 | `SYNC_INTERVAL_MINUTES` | Minutes between sweeps, 5. |
 | `SYNC_CONCURRENCY` | Repositories read at once, 4. |
 | `BOT_AUTHORS` | More commit authors that count as automation, comma separated. |
@@ -437,6 +438,10 @@ muster serve
 - `POST /api/webhooks/gitlab`, checked by its secret token.
 - `GET` and `POST /tender/v1/readers/muster`, with the door open, checked by
   the device door.
+
+Every other route is refused before it runs, and so is a new one until it is
+on the public list in `internal/server`. A delivery from an account nobody
+allowed changes nothing.
 
 A webhook reads its repository again ahead of the sweep and writes it.
 Azure DevOps sends none; the sweep covers it, and reads GitLab's and Azure
@@ -496,6 +501,9 @@ sweep, per repository read, and per outbound call, and these metrics:
 - `muster.quota.remaining` and `muster.quota.limit` by provider
 - `muster.webhook.lag`, from a delivery to its repository written
 - `muster.webhooks` by provider and outcome
+- `muster.auth` by `door` and `outcome`: `ok`, `refused` (nobody known), or
+  `denied`; and `muster.abuse.suspected` by `kind`, which rises when somebody
+  keeps trying keys or doors. Alert on any rise of it.
 - `muster.push.entities` by blueprint and outcome
 - `muster.broker.events`, the events for the broker, by outcome: `sent`,
   `failed` (tried again), `expired` (not taken in a day), or `unsaved`

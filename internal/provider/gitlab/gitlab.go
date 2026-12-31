@@ -280,6 +280,13 @@ func (p *Provider) allowed(path string) bool {
 	return slices.ContainsFunc(p.cfg.Allowed, func(a string) bool { return strings.EqualFold(a, path) })
 }
 
+// watches says whether a project sits in an account Muster reads.
+func (p *Provider) watches(project string) bool {
+	return slices.ContainsFunc(slices.Concat(p.cfg.Allowed, p.cfg.TokenAccounts), func(a string) bool {
+		return a != "" && strings.HasPrefix(strings.ToLower(project), strings.ToLower(strings.Trim(a, "/"))+"/")
+	})
+}
+
 // Accounts lists the person and the top-level groups the application sees
 // that are allowed, or the namespaces the token names.
 func (p *Provider) Accounts(ctx context.Context) ([]provider.Account, error) {
@@ -575,16 +582,19 @@ func (x *files) Commits(ctx context.Context, path string) ([]services.Commit, er
 	return out, nil
 }
 
+// Proof is the secret token the webhook was given.
+func (p *Provider) Proof(h http.Header) string { return h.Get("X-Gitlab-Token") }
+
 // Webhook accepts a project or group webhook a person pointed at Muster,
 // checked by its secret token.
 func (p *Provider) Webhook(_ context.Context, h http.Header, body []byte) (provider.Delivery, error) {
 	secret := p.cfg.WebhookSecret
 	if secret == "" {
-		return provider.Delivery{}, errors.New("gitlab webhooks need GITLAB_WEBHOOK_SECRET")
+		return provider.Delivery{}, fmt.Errorf("%w: gitlab webhooks need GITLAB_WEBHOOK_SECRET", provider.ErrSender)
 	}
-	given := h.Get("X-Gitlab-Token")
+	given := p.Proof(h)
 	if subtle.ConstantTimeCompare([]byte(given), []byte(secret)) != 1 {
-		return provider.Delivery{}, errors.New("bad webhook token")
+		return provider.Delivery{}, fmt.Errorf("%w: bad webhook token", provider.ErrSender)
 	}
 	var payload struct {
 		Project *struct {
@@ -596,10 +606,10 @@ func (p *Provider) Webhook(_ context.Context, h http.Header, body []byte) (provi
 	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&payload); err != nil {
 		return provider.Delivery{}, fmt.Errorf("payload: %w", err)
 	}
-	d := provider.Delivery{ID: h.Get("X-Gitlab-Event-UUID"), Event: h.Get("X-Gitlab-Event")}
+	d := provider.Delivery{ID: h.Get("X-Gitlab-Event-UUID"), Once: h.Get("X-Gitlab-Event-UUID"), Event: h.Get("X-Gitlab-Event")}
 	if payload.Project != nil && payload.Project.PathWithNamespace != "" {
 		d.Repos = []string{payload.Project.PathWithNamespace}
-		if u, err := url.Parse(p.cfg.URL); err == nil && (d.Event == "Push Hook" || d.Event == "Tag Push Hook") {
+		if u, err := url.Parse(p.cfg.URL); err == nil && (d.Event == "Push Hook" || d.Event == "Tag Push Hook") && p.watches(payload.Project.PathWithNamespace) {
 			d.Push = provider.NewPush(u.Host+"/"+payload.Project.PathWithNamespace, payload.Ref, payload.After)
 		}
 	}

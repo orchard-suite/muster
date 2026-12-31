@@ -47,7 +47,7 @@ type Options struct {
 }
 
 // Routes serves the ask and the post on mux, both behind door.
-func Routes(mux *http.ServeMux, door *device.Door, o Options) {
+func Routes(mux interface{ Handle(string, http.Handler) }, door *device.Door, o Options) {
 	h := Handler(o)
 	mux.Handle("GET "+Path, o.Tel.Middleware(Path, door.Wrap(h)))
 	mux.Handle("POST "+Path, o.Tel.Middleware(Path, door.Wrap(h)))

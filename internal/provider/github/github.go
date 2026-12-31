@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -393,24 +392,32 @@ func (x *files) Commits(ctx context.Context, path string) ([]services.Commit, er
 	return out, nil
 }
 
+// Proof is the delivery's signature.
+func (p *Provider) Proof(h http.Header) string { return h.Get("X-Hub-Signature-256") }
+
 // Webhook verifies a delivery by its HMAC signature and says what to read again.
 func (p *Provider) Webhook(_ context.Context, h http.Header, body []byte) (provider.Delivery, error) {
 	secret := p.cfg.WebhookSecret
 	if p.app == nil || secret == "" {
-		return provider.Delivery{}, errors.New("webhooks need a GitHub App with GITHUB_APP_WEBHOOK_SECRET")
+		return provider.Delivery{}, fmt.Errorf("%w: webhooks need a GitHub App with GITHUB_APP_WEBHOOK_SECRET", provider.ErrSender)
 	}
-	sig := strings.TrimPrefix(h.Get("X-Hub-Signature-256"), "sha256=")
+	sig := strings.TrimPrefix(p.Proof(h), "sha256=")
 	want := hmac.New(sha256.New, []byte(secret))
 	want.Write(body)
 	given, err := hex.DecodeString(sig)
 	if err != nil || !hmac.Equal(given, want.Sum(nil)) {
-		return provider.Delivery{}, errors.New("signature does not match")
+		return provider.Delivery{}, fmt.Errorf("%w: signature does not match", provider.ErrSender)
 	}
-	d := provider.Delivery{ID: h.Get("X-GitHub-Delivery"), Event: h.Get("X-GitHub-Event")}
+	d := provider.Delivery{ID: h.Get("X-GitHub-Delivery"), Once: sig, Event: h.Get("X-GitHub-Event")}
 	var payload struct {
 		Repository *struct {
 			FullName string `json:"full_name"`
 		} `json:"repository"`
+		Installation *struct {
+			Account struct {
+				Login string `json:"login"`
+			} `json:"account"`
+		} `json:"installation"`
 		WorkflowJob *ghJob `json:"workflow_job"`
 		Ref         string `json:"ref"`
 		After       string `json:"after"`
@@ -433,7 +440,16 @@ func (p *Provider) Webhook(_ context.Context, h http.Header, body []byte) (provi
 			d.Push = provider.NewPush("github.com/"+payload.Repository.FullName, payload.Ref, payload.After)
 		}
 	}
-	d.Rediscover = d.Event == "installation" || d.Event == "installation_repositories" || d.Event == "repository"
+	// Only an allowed account's change can alter what a sweep finds.
+	switch d.Event {
+	case "installation", "installation_repositories":
+		d.Rediscover = payload.Installation != nil && p.allowed(payload.Installation.Account.Login)
+	case "repository":
+		if payload.Repository != nil {
+			owner, _, _ := strings.Cut(payload.Repository.FullName, "/")
+			d.Rediscover = p.allowed(owner)
+		}
+	}
 	return d, nil
 }
 

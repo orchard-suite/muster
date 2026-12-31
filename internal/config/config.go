@@ -15,12 +15,15 @@ import (
 
 // Config is every setting, read once at start.
 type Config struct {
-	Port         int
-	DataDir      string
-	PublicURL    string
-	SyncInterval time.Duration
-	Concurrency  int
-	BotAuthors   []string
+	Port      int
+	DataDir   string
+	PublicURL string
+	// AddressHeader is the header the proxy in front writes the caller's
+	// address to.
+	AddressHeader string
+	SyncInterval  time.Duration
+	Concurrency   int
+	BotAuthors    []string
 	// ProbePaths are files or folders, from the repository root, looked for
 	// on each default branch. Empty looks for none.
 	ProbePaths []string
@@ -138,13 +141,14 @@ func Parse(get func(string) string) (Config, error) {
 		return fallback
 	}
 	c := Config{
-		Port:         num("PORT", 8080),
-		DataDir:      str("DATA_DIR", "./data"),
-		PublicURL:    link("PUBLIC_URL", "http://localhost:8080"),
-		SyncInterval: time.Duration(num("SYNC_INTERVAL_MINUTES", 5)) * time.Minute,
-		Concurrency:  num("SYNC_CONCURRENCY", 4),
-		BotAuthors:   list("BOT_AUTHORS"),
-		ProbePaths:   probePaths(list("PROBE_PATHS"), &errs),
+		Port:          num("PORT", 8080),
+		DataDir:       str("DATA_DIR", "./data"),
+		PublicURL:     link("PUBLIC_URL", "http://localhost:8080"),
+		AddressHeader: str("CLIENT_ADDRESS_HEADER", ""),
+		SyncInterval:  time.Duration(num("SYNC_INTERVAL_MINUTES", 5)) * time.Minute,
+		Concurrency:   num("SYNC_CONCURRENCY", 4),
+		BotAuthors:    list("BOT_AUTHORS"),
+		ProbePaths:    probePaths(list("PROBE_PATHS"), &errs),
 
 		ComponentFields: listOr("DEPLOY_COMPONENT_FIELDS", []string{"deploy_component"}),
 

@@ -64,6 +64,8 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodPut && path == "/v1/ingest/blueprints":
 		_, _ = w.Write([]byte(`{"created":[],"extended":[],"kept":[],"rejected":[]}`))
+	case r.Method == http.MethodPut && strings.HasPrefix(path, "/v1/icons/"):
+		_, _ = w.Write([]byte(`{}`))
 	case r.Method == http.MethodPost && path == "/v1/ingest/runs":
 		var in struct{ Mode, Scope string }
 		_ = json.Unmarshal(body, &in)
@@ -338,5 +340,37 @@ func TestOfferTriesARefusedPartAgain(t *testing.T) {
 	clock = clock.Add(time.Second)
 	if allowed, _ = o.ready(context.Background()); !allowed(catalog.Domain) || offers != 2 {
 		t.Fatalf("the refused part was not offered again: %d offers", offers)
+	}
+}
+
+func TestARepositoryNeverReplacesAnothersIcon(t *testing.T) {
+	h := newHub(t)
+	e, _, key := described(t, h, nil)
+	mine := e.repos[key].repo
+	other := &provider.Repo{Provider: provider.GitLab, FullName: "example/group/other"}
+	otherKey := catalog.RepoKey(other.Provider, other.FullName)
+	e.repos[otherKey] = &tracked{repo: other}
+	wears := func(r *provider.Repo, picture string) bool {
+		icon, err := services.CheckIcon(services.IconRef{Name: "shop", File: "logo.svg"}, []byte(picture))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.logos(context.Background(), r, &services.Found{Descriptions: []services.Description{{Logo: icon}}})["shop"] != ""
+	}
+	if !wears(mine, "<svg/>") {
+		t.Fatal("the first repository to name an icon puts it")
+	}
+	if wears(other, "<svg id='x'/>") {
+		t.Error("another repository replaced the icon")
+	}
+	if !wears(other, "<svg/>") {
+		t.Error("another repository may wear the same picture")
+	}
+	if !wears(mine, "<svg id='new'/>") {
+		t.Error("its own repository could not change it")
+	}
+	delete(e.repos, key)
+	if !wears(other, "<svg id='x'/>") {
+		t.Error("the name of a repository that is gone stayed taken")
 	}
 }
