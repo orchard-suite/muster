@@ -288,6 +288,19 @@ func (p *Provider) Repos(ctx context.Context, a provider.Account) ([]provider.Re
 	return out, nil
 }
 
+// Projects lists every project of the organisation the application may see.
+func (p *Provider) Projects(ctx context.Context, a provider.Account) ([]provider.Project, error) {
+	projects, err := list[adoProject](ctx, p.client(), p.organization(a.Login)+"/_apis/projects", q("$top", "100"))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]provider.Project, 0, len(projects))
+	for _, x := range projects {
+		out = append(out, provider.Project{FullName: a.Login + "/" + x.Name, Name: x.Name, Description: x.Description, Visibility: x.visibility(), URL: Root + "/" + url.PathEscape(a.Login) + "/" + url.PathEscape(x.Name)})
+	}
+	return out, nil
+}
+
 // language is a repository's main language. One answer covers a whole
 // project, so it is shared by the repositories a sweep reads.
 func (p *Provider) language(ctx context.Context, org, project, repo string) (string, error) {
@@ -342,8 +355,8 @@ func (p *Provider) Sync(ctx context.Context, a provider.Account, ref provider.Re
 		branch = "main"
 	}
 	out := &provider.Repo{
-		ID: "azuredevops:" + repo.ID, Provider: provider.AzureDevOps, AccountLogin: org, Name: repo.Name, FullName: org + "/" + repo.Project.Name + "/" + repo.Name,
-		URL: repo.WebURL, DefaultBranch: branch, Visibility: visibility(repo), Archived: repo.IsDisabled, Fork: repo.IsFork, SyncedAt: time.Now().UTC(),
+		ID: "azuredevops:" + repo.ID, Provider: provider.AzureDevOps, AccountLogin: org, Name: repo.Name, FullName: org + "/" + repo.Project.Name + "/" + repo.Name, Project: org + "/" + repo.Project.Name,
+		URL: repo.WebURL, DefaultBranch: branch, Visibility: repo.Project.visibility(), Archived: repo.IsDisabled, Fork: repo.IsFork, SyncedAt: time.Now().UTC(),
 		Pipelines: []provider.Pipeline{}, PullRequests: []provider.PullRequest{},
 	}
 	if repo.IsDisabled {

@@ -17,17 +17,20 @@ import (
 )
 
 type adoRepo struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	WebURL        string `json:"webUrl"`
-	DefaultBranch string `json:"defaultBranch"`
-	IsDisabled    bool   `json:"isDisabled"`
-	IsFork        bool   `json:"isFork"`
-	Project       struct {
-		ID         string `json:"id"`
-		Name       string `json:"name"`
-		Visibility string `json:"visibility"`
-	} `json:"project"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	WebURL        string     `json:"webUrl"`
+	DefaultBranch string     `json:"defaultBranch"`
+	IsDisabled    bool       `json:"isDisabled"`
+	IsFork        bool       `json:"isFork"`
+	Project       adoProject `json:"project"`
+}
+
+type adoProject struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Visibility  string `json:"visibility"`
 }
 
 // adoDefinitionSchedule is a schedule set in the pipeline editor rather than in the YAML file.
@@ -149,8 +152,8 @@ var refPrefix = regexp.MustCompile(`^refs/(heads/|tags/)?`)
 // shortRef is refs/heads/main as main, refs/tags/v1 as v1. Other refs keep everything after refs/.
 func shortRef(ref string) string { return refPrefix.ReplaceAllString(ref, "") }
 
-func visibility(r adoRepo) string {
-	if r.Project.Visibility == "public" {
+func (p adoProject) visibility() string {
+	if p.Visibility == "public" {
 		return "public"
 	}
 	return "private"

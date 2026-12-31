@@ -19,6 +19,7 @@ that one sweep, and each machine's next report, rebuild.
 | Blueprint | Kind | What it carries |
 | --- | --- | --- |
 | `sw_repository` | inventory | forge, account, default branch, archived, visibility, language, last push, branch protection, alert counts, pull requests failing checks, days idle, which `PROBE_PATHS` exist (`paths_present`), the health rules, a calculated `status` with `status_reason`, and `machines_with_unseen_work`, the machines whose checkout of it holds commits no remote has or files not committed |
+| `sw_forge_project` | inventory | each project of an Azure DevOps organisation, one with no repository too: name, address, description, and visibility. Each repository and pipeline in it links to it as `forge_project`. GitHub and GitLab have none. |
 | `sw_pipeline` | inventory | one per workflow, build definition, or schedule: the latest default-branch run, schedule state, newest release build, 30-day success rate, median duration, a 60-day success trend, and a flaky flag. Runs stay on the forge. |
 | `sw_service` | inventory | each service found from the files that build it (folder, kind, language, icon, last human change, README, Dockerfile, tests, whether an `infra.yaml` names it a Terraform root), and its DORA measures. Every service of an archived repository is written `lifecycle: retired`, over what its `orrery.yaml` or a person says, and shows `archived` from its repository; a live repository's services keep the lifecycle a person or their file gives them. The one a repository's `orrery.yaml` describes also carries its logo, the APIs it calls (`consumes`, `will_consume`), and the fields and relations that place it in the estate's scheme. |
 | `sw_api` | inventory | each API a repository's `orrery.yaml` says its service provides: kind, description, and where its definition is read |
@@ -75,8 +76,8 @@ default), or `retiring`, or a surface kind other than `api`, `pages`,
 a new product names its domains first, and each feature joins in the commit
 that ships it. A planned feature is named before it ships, so work can name
 it. A hub whose
-source may not write `sw_domain` and `sw_feature` refuses them at the
-offer; Muster logs it and writes the rest.
+source may not write `sw_domain`, `sw_feature`, or `sw_forge_project`
+refuses them at the offer; Muster logs it and writes the rest.
 
 A folder's infra project file with Terraform under it is one Terraform project:
 two or more of them, or of Terraform roots that declare a backend, are one

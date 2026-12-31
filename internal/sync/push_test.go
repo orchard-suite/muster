@@ -270,6 +270,45 @@ func TestDomainsAndFeaturesArePushedUnderTheirProgramAndLeaveWithTheFile(t *test
 	}
 }
 
+// grouped is a forge that keeps its repositories in projects.
+type grouped struct{ provider.Provider }
+
+func (grouped) Kind() provider.Kind { return provider.AzureDevOps }
+func (grouped) Projects(context.Context, provider.Account) ([]provider.Project, error) {
+	return []provider.Project{{FullName: "example/Web Shop", Name: "Web Shop"}, {FullName: "example/Empty", Name: "Empty"}}, nil
+}
+
+// A hub that will not take projects still gets the repositories: a link it
+// does not know would refuse each repository whole.
+func TestRepositoriesStandWithAndWithoutTheirProject(t *testing.T) {
+	for _, refuses := range []bool{false, true} {
+		h := newHub(t)
+		e, _, _ := described(t, h, nil)
+		a := provider.Account{ID: "2", Provider: provider.AzureDevOps, Login: "example"}
+		repo := &provider.Repo{ID: "9", Provider: provider.AzureDevOps, AccountLogin: "example", Name: "site", FullName: "example/Web Shop/site", Project: "example/Web Shop",
+			Pipelines: []provider.Pipeline{{ID: "7", Name: "CI"}}}
+		key := catalog.RepoKey(repo.Provider, repo.FullName)
+		e.o.Providers = []provider.Provider{grouped{}}
+		e.repos[key] = &tracked{account: a, repo: repo, found: &services.Found{}, ok: true}
+		if refuses {
+			e.offer.done, e.offer.refusedAt = true, time.Now()
+			e.offer.refused = map[string]bool{catalog.Project: true, extraRepoProject: true, extraPipelineProject: true}
+		}
+		e.pushAccount(context.Background(), a, []string{key})
+		project := "azuredevops/example/web shop"
+		want := any(project)
+		if refuses {
+			want = nil
+		}
+		if !h.has(catalog.Repository, key) || h.related(catalog.Repository, key)[catalog.InProject] != want || h.related(catalog.Pipeline, key+"/7")[catalog.InProject] != want {
+			t.Errorf("refuses %v: repository %v, pipeline %v", refuses, h.related(catalog.Repository, key), h.related(catalog.Pipeline, key+"/7"))
+		}
+		if h.has(catalog.Project, project) == refuses || h.has(catalog.Project, "azuredevops/example/empty") == refuses {
+			t.Errorf("refuses %v: the projects written are wrong", refuses)
+		}
+	}
+}
+
 // A part of the offer the hub refused is offered again once reoffer passes,
 // so a grant the estate adds later takes hold without a restart.
 func TestOfferTriesARefusedPartAgain(t *testing.T) {

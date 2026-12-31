@@ -90,6 +90,25 @@ func RepositoryEntity(r *provider.Repo, found *services.Found, now time.Time) sd
 	return sdk.Entity{Blueprint: Repository, Key: RepoKey(r.Provider, r.FullName), Title: r.Name, Fields: fields}
 }
 
+// ProjectEntity is one project on a forge.
+func ProjectEntity(kind provider.Kind, a provider.Account, p provider.Project) sdk.Entity {
+	return sdk.Entity{Blueprint: Project, Key: RepoKey(kind, p.FullName), Title: p.Name, Fields: map[string]any{
+		"description": orNil(p.Description), "url": p.URL, "provider": string(kind), "organization": a.Login, "name": p.Name, "visibility": p.Visibility,
+	}}
+}
+
+// PutInProject links a repository's or a pipeline's entity to the project the
+// repository lives in, on a forge that has them.
+func PutInProject(x *sdk.Entity, r *provider.Repo) {
+	if r.Project == "" {
+		return
+	}
+	if x.Relations == nil {
+		x.Relations = map[string]any{}
+	}
+	x.Relations[InProject] = RepoKey(r.Provider, r.Project)
+}
+
 // PipelineKey is a pipeline's key: its repository's, and the forge's id for it.
 func PipelineKey(repoKey, id string) string { return repoKey + "/" + strings.ToLower(id) }
 

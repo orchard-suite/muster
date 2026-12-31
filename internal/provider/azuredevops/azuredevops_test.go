@@ -94,6 +94,7 @@ func adoRoutes() map[string]providertest.Route {
 		"POST /tenant/oauth2/v2.0/token":                     b(`{"access_token":"tok","expires_in":3600}`),
 		"GET /acme/_apis/git/repositories/r1":                b(`{"id":"r1","name":"site","webUrl":"https://dev.azure.com/acme/Web/_git/site","defaultBranch":"refs/heads/main","project":{"id":"p1","name":"Web","visibility":"private"}}`),
 		"GET /acme/p1/_apis/projectanalysis/languagemetrics": b(`{"repositoryLanguageAnalytics":[{"id":"r1","languageBreakdown":[{"name":"C#","languagePercentage":70},{"name":"JSON"}]}]}`),
+		"GET /acme/_apis/projects":                           b(`{"value":[{"id":"p1","name":"Web","description":"The shop","visibility":"private"},{"id":"p2","name":"Data Team","visibility":"public"}]}`),
 		"GET " + git + "/pushes":                             b(`{"value":[{"date":"2026-09-30T00:00:00Z"}]}`),
 		"GET " + git + "/pullrequests":                       b(`{"value":[{"pullRequestId":12,"title":"Tidy","isDraft":false,"creationDate":"2026-09-20T00:00:00Z","createdBy":{"displayName":"A Developer"}}]}`),
 		"GET /acme/p1/_apis/alert/repositories/r1/alerts":    {Status: 400, Body: `{"message":"Advanced Security is not enabled for this repository"}`},
@@ -117,11 +118,15 @@ func TestSyncNormalisesARepository(t *testing.T) {
 	if len(accounts) != 1 || accounts[0].Login != "acme" {
 		t.Fatalf("accounts = %+v; an organization named by its URL reads as its name", accounts)
 	}
+	projects, err := p.Projects(context.Background(), accounts[0])
+	if err != nil || len(projects) != 2 || projects[1] != (provider.Project{FullName: "acme/Data Team", Name: "Data Team", Visibility: "public", URL: "https://dev.azure.com/acme/Data%20Team"}) {
+		t.Fatalf("projects = %+v, %v; one with no repository is listed too", projects, err)
+	}
 	r, err := p.Sync(context.Background(), accounts[0], provider.RepoRef{ID: "azuredevops:r1", FullName: "acme/Web/site"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.FullName != "acme/Web/site" || r.Language != "C#" || r.DefaultBranch != "main" || r.Dependabot != nil || r.Issues != nil || r.Deployments != nil {
+	if r.FullName != "acme/Web/site" || r.Project != projects[0].FullName || r.Language != "C#" || r.DefaultBranch != "main" || r.Dependabot != nil || r.Issues != nil || r.Deployments != nil {
 		t.Fatalf("repo = %+v; security off, and no issues or deployments read", r)
 	}
 	if !*r.Facts.BranchProtected || *r.Facts.RequiredApprovals != 2 || !*r.Facts.HasReadme || r.Facts.LastCommitter != "A Developer" {
