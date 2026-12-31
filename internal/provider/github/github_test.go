@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -206,7 +207,7 @@ func TestPathsBetween(t *testing.T) {
 
 func TestWebhookChecksTheSignature(t *testing.T) {
 	key, _ := ParseKey(testKey)
-	p := &Provider{cfg: Config{WebhookSecret: "s3cret"}, app: &appAuth{key: key}}
+	p := &Provider{cfg: Config{WebhookSecret: "s3cret", Allowed: []string{"acme"}}, app: &appAuth{key: key}}
 	body := []byte(`{"repository":{"full_name":"acme/mirror"}}`)
 	sign := func(secret string) http.Header {
 		m := hmac.New(sha256.New, []byte(secret))
@@ -217,13 +218,30 @@ func TestWebhookChecksTheSignature(t *testing.T) {
 	if err != nil || d.ID != "d1" || !reflect.DeepEqual(d.Repos, []string{"acme/mirror"}) || d.Rediscover {
 		t.Fatalf("delivery = %+v, %v", d, err)
 	}
-	if _, err := p.Webhook(context.Background(), sign("wrong"), body); err == nil {
-		t.Fatal("a delivery signed with another secret was taken")
+	if _, err := p.Webhook(context.Background(), sign("wrong"), body); !errors.Is(err, provider.ErrSender) {
+		t.Fatalf("a delivery signed with another secret: %v", err)
 	}
-	h := sign("s3cret")
-	h.Set("X-Github-Event", "installation_repositories")
-	if d, _ := p.Webhook(context.Background(), h, body); !d.Rediscover {
-		t.Fatal("an installation change must rediscover")
+	resent := sign("s3cret")
+	resent.Set("X-Github-Delivery", "d2")
+	if again, _ := p.Webhook(context.Background(), resent, body); again.Once == "" || again.Once != d.Once {
+		t.Errorf("one signed delivery under two ids is one delivery: %q and %q", d.Once, again.Once)
+	}
+	for _, c := range []struct {
+		event, body string
+		want        bool
+	}{
+		{"installation_repositories", `{"installation":{"account":{"login":"acme"}}}`, true},
+		{"installation", `{"installation":{"account":{"login":"stranger"}}}`, false},
+		{"installation", `{}`, false},
+		{"repository", `{"repository":{"full_name":"acme/new"}}`, true},
+		{"repository", `{"repository":{"full_name":"stranger/new"},"installation":{"id":7}}`, false},
+	} {
+		body = []byte(c.body)
+		h := sign("s3cret")
+		h.Set("X-Github-Event", c.event)
+		if d, err := p.Webhook(context.Background(), h, body); err != nil || d.Rediscover != c.want {
+			t.Errorf("%s %s asks for a sweep: %v, %v; want %v", c.event, c.body, d.Rediscover, err, c.want)
+		}
 	}
 }
 

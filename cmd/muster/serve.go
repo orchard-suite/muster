@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"crypto/x509"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -26,6 +24,7 @@ import (
 	"github.com/orchard-suite/muster/internal/provider/azuredevops"
 	"github.com/orchard-suite/muster/internal/provider/github"
 	"github.com/orchard-suite/muster/internal/provider/gitlab"
+	"github.com/orchard-suite/muster/internal/server"
 	"github.com/orchard-suite/muster/internal/services"
 	"github.com/orchard-suite/muster/internal/state"
 	msync "github.com/orchard-suite/muster/internal/sync"
@@ -35,9 +34,6 @@ import (
 	"github.com/orchard-suite/platformkit/v3/device"
 	"github.com/orchard-suite/platformkit/v3/events/servicebus"
 )
-
-// webhookLimit is the largest webhook body read.
-const webhookLimit = 25 << 20
 
 // stateFile is the state's file name in DATA_DIR.
 const stateFile = "state.sqlite"
@@ -117,47 +113,21 @@ func serve() error {
 		Pushed:    pushed})
 	go engine.Run(ctx)
 
-	mux := http.NewServeMux()
-	mux.Handle("GET /healthz", tel.Middleware("/healthz", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "version": version})
-	})))
-	for _, p := range []provider.Provider{gh, gl} {
-		hooks, ok := p.(provider.Webhooks)
-		if !ok {
-			continue
-		}
-		kind := p.Kind()
-		route := "/api/webhooks/" + string(kind)
-		mux.Handle("POST "+route, tel.Middleware(route, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			body, err := io.ReadAll(io.LimitReader(r.Body, webhookLimit))
-			if err != nil {
-				http.Error(w, "unreadable", http.StatusBadRequest)
-				return
-			}
-			d, err := hooks.Webhook(r.Context(), r.Header, body)
-			if err != nil {
-				tel.Webhook(r.Context(), string(kind), "rejected")
-				log.WarnContext(r.Context(), "webhook rejected", "provider", kind, "error", err)
-				http.Error(w, "rejected", http.StatusBadRequest)
-				return
-			}
-			engine.Webhook(context.WithoutCancel(r.Context()), kind, d)
-			w.WriteHeader(http.StatusAccepted)
-			_, _ = w.Write([]byte("OK"))
-		})))
-	}
+	var devices *device.Door
 	if cfg.TenderAudience == "" {
 		log.Info("device door off: TENDER_AUDIENCE and DEVICE_CA_FILE are not set; no machine reports are taken")
 	} else {
-		door, err := openDoor(cfg, base.With("component", "door"))
-		if err != nil {
+		if devices, err = openDoor(cfg, base.With("component", "door")); err != nil {
 			return err
 		}
-		tender.Routes(mux, door, tender.Options{Store: store, Every: cfg.TenderEvery, Kept: engine.WriteDevice, Tel: tel, Log: base.With("component", "tender")})
 		log.Info("device door open", "audience", cfg.TenderAudience, "path", tender.Path, "every", cfg.TenderEvery.String())
 	}
-	server := &http.Server{Addr: ":" + strconv.Itoa(cfg.Port), Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	port, err := server.New(server.Options{Version: version, AddressHeader: cfg.AddressHeader, Forges: []server.Forge{gh, gl}, Delivered: engine.Webhook, Devices: devices,
+		Tender: tender.Options{Store: store, Every: cfg.TenderEvery, Kept: engine.WriteDevice, Tel: tel, Log: base.With("component", "tender")}, Tel: tel, Log: base.With("component", "server")})
+	if err != nil {
+		return err
+	}
+	server := &http.Server{Addr: ":" + strconv.Itoa(cfg.Port), Handler: port, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: time.Minute}
 	go func() {
 		<-ctx.Done()
 		log.Info("shutting down")

@@ -3,6 +3,7 @@ package gitlab
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -145,14 +146,20 @@ func TestSyncNormalisesAProject(t *testing.T) {
 }
 
 func TestWebhookChecksTheToken(t *testing.T) {
-	p := &Provider{cfg: Config{WebhookSecret: "s3cret", URL: "https://git.example.com"}}
+	p := &Provider{cfg: Config{WebhookSecret: "s3cret", URL: "https://git.example.com", Allowed: []string{"acme"}}}
 	body := []byte(`{"ref":"refs/heads/main","after":"c1","project":{"path_with_namespace":"acme/api"}}`)
 	d, err := p.Webhook(context.Background(), http.Header{"X-Gitlab-Token": {"s3cret"}, "X-Gitlab-Event": {"Push Hook"}}, body)
 	if err != nil || !reflect.DeepEqual(d.Repos, []string{"acme/api"}) || !reflect.DeepEqual(d.Push, &provider.Push{Repository: "git.example.com/acme/api", Branch: "main", Commit: "c1"}) {
 		t.Fatalf("delivery %+v %v", d, err)
 	}
-	if _, err := p.Webhook(context.Background(), http.Header{"X-Gitlab-Token": {"guess"}}, body); err == nil {
-		t.Fatal("a wrong token was taken")
+	if _, err := p.Webhook(context.Background(), http.Header{"X-Gitlab-Token": {"guess"}}, body); !errors.Is(err, provider.ErrSender) {
+		t.Fatalf("a wrong token: %v", err)
+	}
+	for _, project := range []string{"stranger/api", "acme-other/api"} {
+		body := []byte(`{"ref":"refs/heads/main","after":"c1","project":{"path_with_namespace":"` + project + `"}}`)
+		if d, err := p.Webhook(context.Background(), http.Header{"X-Gitlab-Token": {"s3cret"}, "X-Gitlab-Event": {"Push Hook"}}, body); err != nil || d.Push != nil {
+			t.Errorf("a push of %s, an account nobody allowed, was told: %+v %v", project, d.Push, err)
+		}
 	}
 }
 

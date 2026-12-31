@@ -160,10 +160,15 @@ func (e *Engine) entities(ctx context.Context, key string, now time.Time, allowe
 	return out, true
 }
 
+// iconOwner is the kind the repository that put an icon is kept under.
+const iconOwner = "icon-owner"
+
 // logos puts each logo a repository's orrery.yaml files name when its
 // bytes changed since the last put, and answers the names the hub holds. A
 // failed put is logged and its name left out, so that service is written
-// without an icon and keeps whatever icon the hub has.
+// without an icon and keeps whatever icon the hub has. A name belongs to the
+// repository that put it first, for as long as Muster reads it: another may
+// wear the same picture and never replaces it.
 func (e *Engine) logos(ctx context.Context, r *provider.Repo, found *services.Found) map[string]string {
 	held := map[string]string{}
 	for _, d := range found.Descriptions {
@@ -171,8 +176,22 @@ func (e *Engine) logos(ctx context.Context, r *provider.Repo, found *services.Fo
 		if icon == nil {
 			continue
 		}
-		if had, _ := e.o.Store.Written(ctx, "icon", icon.Name); had == icon.SHA256 {
+		repo := catalog.RepoKey(r.Provider, r.FullName)
+		owner, err := e.o.Store.Written(ctx, iconOwner, icon.Name)
+		if err != nil {
+			e.o.Log.WarnContext(ctx, "who put an icon is unreadable; the icon is left as it is", "repo", r.FullName, "icon", icon.Name, "error", err)
+			continue
+		}
+		had, _ := e.o.Store.Written(ctx, "icon", icon.Name)
+		if had == icon.SHA256 {
+			if owner == "" {
+				_ = e.o.Store.PutWritten(ctx, iconOwner, icon.Name, repo)
+			}
 			held[icon.Name] = icon.Name
+			continue
+		}
+		if owner != "" && owner != repo && e.get(owner) != nil {
+			e.o.Log.WarnContext(ctx, "an icon's name is another repository's; the service is written without an icon", "repo", r.FullName, "icon", icon.Name, "owner", owner)
 			continue
 		}
 		if err := e.o.Push.PutIcon(ctx, icon.Name, icon.Type, icon.Data); err != nil {
@@ -180,6 +199,7 @@ func (e *Engine) logos(ctx context.Context, r *provider.Repo, found *services.Fo
 			continue
 		}
 		_ = e.o.Store.PutWritten(ctx, "icon", icon.Name, icon.SHA256)
+		_ = e.o.Store.PutWritten(ctx, iconOwner, icon.Name, repo)
 		e.o.Log.InfoContext(ctx, "orrery icon put", "repo", r.FullName, "service", d.Service, "icon", icon.Name, "bytes", len(icon.Data))
 		held[icon.Name] = icon.Name
 	}

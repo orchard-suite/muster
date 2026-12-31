@@ -5,6 +5,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -268,7 +269,10 @@ type Commit struct {
 
 // Delivery is what a webhook asks for.
 type Delivery struct {
-	ID    string
+	ID string
+	// Once is what the same delivery sent again shares with the first, taken
+	// from what the forge signed where it signs one.
+	Once  string
 	Event string
 	// Repos are the full names to read again.
 	Repos []string
@@ -376,6 +380,13 @@ type ProjectReader interface {
 
 // Webhooks is a forge that sends webhooks.
 type Webhooks interface {
-	// Webhook verifies a delivery and says what to read again.
+	// Proof is what the headers carry to say who sent a delivery, or "" when
+	// they carry nothing.
+	Proof(header http.Header) string
+	// Webhook verifies a delivery and says what to read again. It answers
+	// ErrSender for one whose proof does not hold.
 	Webhook(ctx context.Context, header http.Header, body []byte) (Delivery, error)
 }
+
+// ErrSender is a delivery whose proof is not the forge's.
+var ErrSender = errors.New("the sender is not the forge")

@@ -456,8 +456,8 @@ func (e *Engine) services(ctx context.Context, p provider.Provider, t *tracked, 
 // Webhook reads the repositories a delivery names, ahead of the sweep, and
 // asks for a sweep when accounts or repository lists may have changed.
 func (e *Engine) Webhook(ctx context.Context, kind provider.Kind, d provider.Delivery) {
-	if d.ID != "" {
-		seen, err := e.o.Store.Seen(ctx, string(kind)+":"+d.ID, time.Now())
+	if d.Once != "" {
+		seen, err := e.o.Store.Seen(ctx, string(kind)+":"+d.Once, time.Now())
 		if err == nil && seen {
 			e.o.Tel.Webhook(ctx, string(kind), "duplicate")
 			e.o.Log.InfoContext(ctx, "webhook delivered twice; ignored", "provider", kind, "delivery", d.ID)

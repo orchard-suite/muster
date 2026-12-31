@@ -96,11 +96,16 @@ func setupGitHub(args []string) error {
 	if *org != "" {
 		action = "https://github.com/organizations/" + url.PathEscape(*org) + "/settings/apps/new"
 	}
+	st := randomHex(16)
+	action += "?state=" + st
 	q, err := callback(*port, func(w http.ResponseWriter, _ *http.Request) {
 		_ = manifestPage.Execute(w, map[string]string{"Action": action, "Manifest": string(manifest)})
 	})
 	if err != nil {
 		return err
+	}
+	if q.Get("state") != st {
+		return errors.New("the app was not created from this page; start again")
 	}
 	code := q.Get("code")
 	if code == "" {
