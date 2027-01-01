@@ -165,7 +165,7 @@ deploys the version `VERSION` names at that branch.
 make check
 ```
 
-It runs gofmt, `go vet`, `go test` for the service and the reader module,
+It runs the security scan, gofmt, `go vet`, `go test` for the service and the reader module,
 and the expression check, which proves
 every calculation with Orrery's own code. That last step needs an Orrery
 checkout with its dependencies installed, `../orrery` by default
