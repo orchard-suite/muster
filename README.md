@@ -608,7 +608,7 @@ nothing it writes changed shape. An estate changes these, in this order:
 make check
 ```
 
-It runs gofmt, `go vet`, `go test`, and `scripts/check-expressions.mts`,
+It runs the security scan, gofmt, `go vet`, `go test`, and `scripts/check-expressions.mts`,
 which compiles every calculation with Orrery's own expression code and
 checks the health rules and the DORA fields on sample entities through
 Orrery's `aggregate`. It needs an Orrery checkout with its dependencies
